@@ -130,6 +130,22 @@ describe('TableView', () => {
     tall.mockRestore();
     vi.unstubAllGlobals();
   });
+  it('if a side would wrap inside the cream line, the sides stop wrapping and overhang the rim', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    // Normal row: 1000px. Beside, wrapping: still 1000. Beside, overhanging: 790.
+    const tall = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => {
+      const side = document.querySelector('[data-my-melds-beside]');
+      return !side ? 1000 : side.className.includes('flex-nowrap') ? 790 : 1000;
+    });
+    vi.stubGlobal('innerHeight', 800);
+    const melds = [1, 2].map((i) => ({ id: `m1-${i}`, kind: 'set', ownerSeat: 0, cards: ['hearts', 'clubs', 'spades'].map((suit) => nat(i + 4, suit)) }));
+    const { container } = render(<TableView matchId="m1" initial={{ ...baseView, melds }} />);
+    const side = container.querySelector('[data-my-melds-beside]')!;
+    expect(side.className).toContain('flex-nowrap');
+    expect(side.className).not.toContain('flex-wrap');
+    tall.mockRestore();
+    vi.unstubAllGlobals();
+  });
   it('melds beside the piles are split by width, so a long run sits alone on its side', () => {
     const m = (id: string, kind: string, n: number) => ({ id, kind, ownerSeat: 0, cards: Array.from({ length: n }, (_, i) => nat(i + 2, 'hearts')) }) as any;
     const { left, right } = splitMeldsByWidth([m('a', 'set', 3), m('b', 'run', 4), m('c', 'set', 3)]);

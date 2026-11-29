@@ -154,14 +154,16 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
   }, []);
   // Short screens: when the page would run past the bottom of the window, your
   // melds move up beside the stock and discard (split by width) rather than take
-  // a row of their own, kept inside the felt's cream line. Back to the row once
-  // the window is as tall as that layout needed, or if beside turns out taller
-  // (a side had to wrap). Wider screens only — phones haven't the width.
+  // a row of their own, sized to the felt inside its cream line. If a side would
+  // have to wrap there, the sides stop wrapping and the outer melds overhang the
+  // rim instead (piles stay centred). Back to the row once the window is as tall
+  // as that layout needed, or if beside won't do (no shorter, or the overhang
+  // would leave the screen). Wider screens only — phones haven't the width.
   const myMelds = view.melds.filter((m) => m.ownerSeat === view.seat);
   const meldsKey = view.melds.map((m) => `${m.id}:${m.cards.length}`).join(',');
-  /** Beside the piles, with the row's left/right padding to clear the cream line; null = their own row. */
-  const [besidePad, setBesidePad] = useState<{ left: number; right: number } | null>(null);
-  const meldsBeside = besidePad !== null;
+  /** Beside the piles: the row's padding to the cream line, and whether the sides overhang rather than wrap. Null = their own row. */
+  const [beside, setBeside] = useState<{ left: number; right: number; overhang: boolean } | null>(null);
+  const meldsBeside = beside !== null;
   const rowLayoutNeeds = useRef(0);
   const besideWorse = useRef(false);
   const [winH, setWinH] = useState(0);
@@ -171,28 +173,45 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
     return () => window.removeEventListener('resize', onResize);
   }, []);
   // Melds, their size or the window changed: measure the usual layout afresh.
-  useLayoutEffect(() => { besideWorse.current = false; setBesidePad(null); }, [meldsKey, bigMelds, winH]);
+  useLayoutEffect(() => { besideWorse.current = false; setBeside(null); }, [meldsKey, bigMelds, winH]);
   useLayoutEffect(() => {
     const root = rootRef.current, centre = centreColRef.current, area = centre?.closest<HTMLElement>('[data-table-area]');
     if (!root || !centre || !area) return;
-    if (!wide || myMelds.length === 0) { setBesidePad(null); return; }
-    if (!meldsBeside) {
+    if (!wide || myMelds.length === 0) { setBeside(null); return; }
+    if (!beside) {
       const needs = root.offsetHeight;
       if (needs <= window.innerHeight + 1 || besideWorse.current) return;
       rowLayoutNeeds.current = needs;
       const cs = getComputedStyle(area);
       const a = area.getBoundingClientRect(), c = centre.getBoundingClientRect();
-      const clear = (line: string, inset: number) => Math.max(16, (parseFloat(cs.getPropertyValue(line)) || 0) - inset + 8);
-      setBesidePad({ left: clear('--table-line-left', c.left - a.left), right: clear('--table-line-right', a.right - c.right) });
-    } else if (window.innerHeight >= rowLayoutNeeds.current || root.offsetHeight >= rowLayoutNeeds.current) {
-      if (root.offsetHeight >= rowLayoutNeeds.current) besideWorse.current = true;
-      setBesidePad(null);
+      const line = (side: 'left' | 'right') => parseFloat(cs.getPropertyValue(`--table-line-${side}`)) || 0;
+      setBeside({
+        left: Math.max(16, line('left') - (c.left - a.left) + 8),
+        right: Math.max(16, line('right') - (a.right - c.right) + 8),
+        overhang: false,
+      });
+      return;
     }
-  }, [meldsBeside, meldsKey, bigMelds, wide, winH, myMelds.length]);
+    if (window.innerHeight >= rowLayoutNeeds.current) { setBeside(null); return; }
+    if (!beside.overhang) {
+      // No shorter: a side wrapped. Overhang the rim instead.
+      if (root.offsetHeight >= rowLayoutNeeds.current) setBeside({ ...beside, overhang: true });
+      return;
+    }
+    // Overhanging: give up if it runs off the screen, or still isn't shorter.
+    const spill = (side: 'left' | 'right') => {
+      const g = root.querySelector<HTMLElement>(`[data-my-melds-beside="${side}"]`);
+      return g ? g.scrollWidth - g.clientWidth : 0;
+    };
+    if (spill('left') > beside.left - 8 || spill('right') > beside.right - 8 || root.offsetHeight >= rowLayoutNeeds.current) {
+      besideWorse.current = true;
+      setBeside(null);
+    }
+  }, [beside, meldsKey, bigMelds, wide, winH, myMelds.length]);
   const meldPile = (m: (typeof myMelds)[number]) => (
     <MeldPile key={m.id} meld={m} armed={armedMeldIds.includes(m.id)} flash={flashMelds.includes(m.id)} onClick={() => onMeldTap(m.id)} />
   );
-  const beside = splitMeldsByWidth(myMelds);
+  const besideMelds = splitMeldsByWidth(myMelds);
   const [flights, setFlights] = useState<import('./FlyingCard').Flight[]>([]);
   const [flyHiddenId, setFlyHiddenId] = useState<string | null>(null);
   const flightKey = useRef(0);
@@ -767,10 +786,10 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
               and pushed your hand off the bottom. */}
           <div data-piles className="flex flex-1 flex-col items-center gap-4 py-2" style={{ paddingLeft: centrePad.left, paddingRight: centrePad.right }}>
             <div data-piles-space className="min-h-0 flex-[1_1_0%]" />
-            <div data-piles-row className={meldsBeside ? 'flex w-full items-center justify-center gap-4' : ''} style={besidePad ? { paddingLeft: besidePad.left, paddingRight: besidePad.right } : undefined}>
+            <div data-piles-row className={meldsBeside ? 'flex w-full items-center justify-center gap-4' : ''} style={beside ? { paddingLeft: beside.left, paddingRight: beside.right } : undefined}>
               {meldsBeside && (
-                <div data-my-melds-beside="left" className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-3">
-                  {beside.left.map(meldPile)}
+                <div data-my-melds-beside="left" className={`flex min-w-0 flex-1 items-center justify-end gap-3 ${beside?.overhang ? 'flex-nowrap' : 'flex-wrap'}`}>
+                  {besideMelds.left.map(meldPile)}
                 </div>
               )}
               <div className="shrink-0">
@@ -785,8 +804,8 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
               />
               </div>
               {meldsBeside && (
-                <div data-my-melds-beside="right" className="flex min-w-0 flex-1 flex-wrap items-center justify-start gap-3">
-                  {beside.right.map(meldPile)}
+                <div data-my-melds-beside="right" className={`flex min-w-0 flex-1 items-center justify-start gap-3 ${beside?.overhang ? 'flex-nowrap' : 'flex-wrap'}`}>
+                  {besideMelds.right.map(meldPile)}
                 </div>
               )}
             </div>
