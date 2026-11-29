@@ -71,6 +71,55 @@ export function validateMeld(cards: Card[], kind: MeldKind): MeldResult {
   return kind === 'set' ? validateSet(cards) : validateRun(cards);
 }
 
+export interface RunExtension {
+  cards: Card[];
+  /** A joker whose exact rank one of the added naturals took — it leaves the run. */
+  freedJoker: Card | null;
+  /** The natural that took that joker's place. */
+  freedBy: Card | null;
+}
+
+/**
+ * Lay cards off onto a run that's already on the table. Every card in it —
+ * jokers included — keeps the rank it stands for: added naturals go at their
+ * own rank, added jokers fill gaps then extend the ends (endPref first). A
+ * natural landing on a joker's rank frees that joker (one per lay-off); a
+ * natural that merely extends the run leaves its joker where it is.
+ */
+export function extendRun(meld: Card[], adds: Card[], endPref: 'low' | 'high' = 'low'): RunExtension | null {
+  const current = validateRunInOrder(meld);
+  const v = current.valid ? current : validateRun(meld);
+  if (!v.valid) return null;
+  const suit = v.resolved.find((r) => r.suit)!.suit;
+  const slots = new Map<number, Card>(v.resolved.map((r) => [r.rank, r.card]));
+  let freedJoker: Card | null = null;
+  let freedBy: Card | null = null;
+  for (const c of naturals(adds)) {
+    if (c.suit !== suit) return null;
+    const there = slots.get(c.rank);
+    if (there && !(there.kind === 'joker' && !freedJoker)) return null;
+    if (there) { freedJoker = there; freedBy = c; }
+    slots.set(c.rank, c);
+  }
+  const jq = adds.filter((c) => c.kind === 'joker');
+  let lo = Math.min(...slots.keys());
+  let hi = Math.max(...slots.keys());
+  for (let r = lo; r <= hi; r++) {
+    if (slots.has(r)) continue;
+    if (!jq.length) return null;
+    slots.set(r, jq.shift()!);
+  }
+  const grow = (end: 'low' | 'high') => {
+    while (jq.length && (end === 'low' ? lo > 2 : hi < 14)) slots.set(end === 'low' ? --lo : ++hi, jq.shift()!);
+  };
+  grow(endPref);
+  grow(endPref === 'low' ? 'high' : 'low');
+  if (jq.length) return null;
+  const cards: Card[] = [];
+  for (let r = lo; r <= hi; r++) cards.push(slots.get(r)!);
+  return { cards, freedJoker, freedBy };
+}
+
 /**
  * Order an unordered bag of cards into a valid run (naturals in sequence, jokers
  * filling internal gaps and — if spare — extending the ends within 2..Ace).
