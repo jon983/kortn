@@ -1,6 +1,6 @@
 // lib/ui/table/TableView.tsx
 'use client';
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useMatchStream, type ChatLine } from './useMatchStream';
 import { ChatPanel } from './ChatPanel';
@@ -24,7 +24,7 @@ import { TableSurface } from './TableSurface';
 import { useCentrePadding } from './useCentrePadding';
 import { countLine } from './countLine';
 import { joinCallAction } from '../../../app/actions/call';
-import { extendRun, type Action } from '../../kalooki';
+import { extendRun, type Action, type TableMeld } from '../../kalooki';
 import type { ClientView, ServerAction } from '../../server';
 
 /** Secondary table buttons (Sort, Add space, run ends): cream pills with a green edge. */
@@ -33,6 +33,24 @@ const ctrlBtn = 'deli-pill deli-pill--table btn-lift';
 const goBtn = 'deli-pill deli-pill--table-go btn-lift';
 const SPACE_PREFIX = '__space_';
 /** Wider than a phone (Tailwind's sm). False on the server and first paint, then live. */
+/** A meld's width in card widths: fanned cards show half of each, and a set of four is one pile. */
+const meldWidth = (m: TableMeld): number =>
+  m.kind === 'set' && m.cards.length === 4 ? 1.2 : 1 + (m.cards.length - 1) / 2;
+
+/**
+ * Your melds either side of the piles: each goes to whichever side is narrower
+ * so far (widest first), so neither side wraps sooner than it must. Each side
+ * keeps the melds' table order.
+ */
+export function splitMeldsByWidth<M extends TableMeld>(melds: M[]): { left: M[]; right: M[] } {
+  const side = new Map<string, 'left' | 'right'>();
+  let l = 0, r = 0;
+  for (const m of [...melds].sort((a, b) => meldWidth(b) - meldWidth(a))) {
+    if (l <= r) { side.set(m.id, 'left'); l += meldWidth(m); } else { side.set(m.id, 'right'); r += meldWidth(m); }
+  }
+  return { left: melds.filter((m) => side.get(m.id) === 'left'), right: melds.filter((m) => side.get(m.id) === 'right') };
+}
+
 function useWide(): boolean {
   const mq = () => (typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 640px)') : null);
   return useSyncExternalStore(
@@ -134,6 +152,47 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
     update();
     return () => { ro.disconnect(); window.removeEventListener('resize', update); };
   }, []);
+  // Short screens: when the page would run past the bottom of the window, your
+  // melds move up beside the stock and discard (split by width) rather than take
+  // a row of their own, kept inside the felt's cream line. Back to the row once
+  // the window is as tall as that layout needed, or if beside turns out taller
+  // (a side had to wrap). Wider screens only — phones haven't the width.
+  const myMelds = view.melds.filter((m) => m.ownerSeat === view.seat);
+  const meldsKey = view.melds.map((m) => `${m.id}:${m.cards.length}`).join(',');
+  /** Beside the piles, with the row's left/right padding to clear the cream line; null = their own row. */
+  const [besidePad, setBesidePad] = useState<{ left: number; right: number } | null>(null);
+  const meldsBeside = besidePad !== null;
+  const rowLayoutNeeds = useRef(0);
+  const besideWorse = useRef(false);
+  const [winH, setWinH] = useState(0);
+  useEffect(() => {
+    const onResize = () => setWinH(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  // Melds, their size or the window changed: measure the usual layout afresh.
+  useLayoutEffect(() => { besideWorse.current = false; setBesidePad(null); }, [meldsKey, bigMelds, winH]);
+  useLayoutEffect(() => {
+    const root = rootRef.current, centre = centreColRef.current, area = centre?.closest<HTMLElement>('[data-table-area]');
+    if (!root || !centre || !area) return;
+    if (!wide || myMelds.length === 0) { setBesidePad(null); return; }
+    if (!meldsBeside) {
+      const needs = root.offsetHeight;
+      if (needs <= window.innerHeight + 1 || besideWorse.current) return;
+      rowLayoutNeeds.current = needs;
+      const cs = getComputedStyle(area);
+      const a = area.getBoundingClientRect(), c = centre.getBoundingClientRect();
+      const clear = (line: string, inset: number) => Math.max(16, (parseFloat(cs.getPropertyValue(line)) || 0) - inset + 8);
+      setBesidePad({ left: clear('--table-line-left', c.left - a.left), right: clear('--table-line-right', a.right - c.right) });
+    } else if (window.innerHeight >= rowLayoutNeeds.current || root.offsetHeight >= rowLayoutNeeds.current) {
+      if (root.offsetHeight >= rowLayoutNeeds.current) besideWorse.current = true;
+      setBesidePad(null);
+    }
+  }, [meldsBeside, meldsKey, bigMelds, wide, winH, myMelds.length]);
+  const meldPile = (m: (typeof myMelds)[number]) => (
+    <MeldPile key={m.id} meld={m} armed={armedMeldIds.includes(m.id)} flash={flashMelds.includes(m.id)} onClick={() => onMeldTap(m.id)} />
+  );
+  const beside = splitMeldsByWidth(myMelds);
   const [flights, setFlights] = useState<import('./FlyingCard').Flight[]>([]);
   const [flyHiddenId, setFlyHiddenId] = useState<string | null>(null);
   const flightKey = useRef(0);
@@ -683,7 +742,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
       )}
 
       {/* The table: the photo starts below the header; seats, piles and your hand sit on it. */}
-      <div className="relative isolate flex min-h-0 flex-1 flex-col">
+      <div data-table-area className="relative isolate flex min-h-0 flex-1 flex-col">
       <TableSurface />
       {/* Main table area: side seats flank a centre column (top seats + piles). */}
       <div ref={mainRowRef} className="flex min-h-0 flex-1">
@@ -700,12 +759,21 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
             </div>
           )}
 
-          {/* stock + discard sit in the middle of the table: vertically, as the middle of
-              three rows, and across (padding evens out the side columns). Your melds sit
-              at the foot of the bottom row, in front of you; they only push the piles up
-              once they need more than that row. */}
-          <div data-piles className="grid flex-1 grid-rows-[1fr_auto_1fr] justify-items-center gap-4 py-2" style={{ paddingLeft: centrePad.left, paddingRight: centrePad.right }}>
-            <div className="row-start-2">
+          {/* stock + discard sit in the middle of the table: vertically, between two
+              equal-growing spaces, and across (padding evens out the side columns). Your
+              melds sit at the foot of the lower space, in front of you; they only push the
+              piles up once they need more than half. A flex column, not a 1fr/auto/1fr
+              grid: on a short screen the grid sized its empty top row to match your melds
+              and pushed your hand off the bottom. */}
+          <div data-piles className="flex flex-1 flex-col items-center gap-4 py-2" style={{ paddingLeft: centrePad.left, paddingRight: centrePad.right }}>
+            <div data-piles-space className="min-h-0 flex-[1_1_0%]" />
+            <div data-piles-row className={meldsBeside ? 'flex w-full items-center justify-center gap-4' : ''} style={besidePad ? { paddingLeft: besidePad.left, paddingRight: besidePad.right } : undefined}>
+              {meldsBeside && (
+                <div data-my-melds-beside="left" className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-3">
+                  {beside.left.map(meldPile)}
+                </div>
+              )}
+              <div className="shrink-0">
               <StockDiscard
                 stockCount={view.stockCount}
                 stockPack={view.stockTopPack}
@@ -715,13 +783,15 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
                 onDrawStock={!dealing && isMyTurn(view) && view.phase === 'awaitingDraw' ? handleDrawStock : undefined}
                 onTakeDiscard={!dealing && isMyTurn(view) && view.phase === 'awaitingDraw' ? handleTakeDiscard : undefined}
               />
+              </div>
+              {meldsBeside && (
+                <div data-my-melds-beside="right" className="flex min-w-0 flex-1 flex-wrap items-center justify-start gap-3">
+                  {beside.right.map(meldPile)}
+                </div>
+              )}
             </div>
-            <div data-my-melds className="row-start-3 flex flex-wrap justify-center gap-3 self-end justify-self-stretch px-4">
-              {view.melds
-                .filter((m) => m.ownerSeat === view.seat)
-                .map((m) => (
-                  <MeldPile key={m.id} meld={m} armed={armedMeldIds.includes(m.id)} flash={flashMelds.includes(m.id)} onClick={() => onMeldTap(m.id)} />
-                ))}
+            <div data-my-melds className="flex flex-[1_1_0%] flex-wrap content-end items-end justify-center gap-3 self-stretch px-4">
+              {!meldsBeside && myMelds.map(meldPile)}
             </div>
           </div>
         </div>

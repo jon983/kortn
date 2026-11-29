@@ -9,7 +9,7 @@ vi.mock('../ChatPanel', () => ({ ChatPanel: () => null })); // avoids pulling in
 const playAction = vi.fn(async (_id: string, _action: any) => ({ ok: true as const }));
 vi.mock('../../../../app/actions/play', () => ({ playAction: (id: string, action: any) => playAction(id, action) }));
 
-import { TableView } from '../TableView';
+import { TableView, splitMeldsByWidth } from '../TableView';
 import type { Card } from '../../../kalooki';
 const nat = (r: number, s: string, p = 'A'): Card => ({ id: `${p}-${s}-${r}`, kind: 'natural', rank: r as any, suit: s as any, pack: p as any });
 
@@ -82,6 +82,59 @@ describe('TableView', () => {
     const hand = row.querySelector('[data-hand]')!;
     expect(hand.className).toContain('col-span-2');
     expect(hand.className).toContain('row-start-2');
+  });
+  it('the piles sit between two equal spaces that the empty one gives up first (no 1fr/auto/1fr grid)', () => {
+    const view = { ...baseView, melds: [{ id: 'm1-0', kind: 'run', ownerSeat: 0, cards: [nat(4, 'hearts'), nat(5, 'hearts'), nat(6, 'hearts')] }] };
+    const { container } = render(<TableView matchId="m1" initial={view} />);
+    const piles = container.querySelector('[data-piles]')!;
+    expect(piles.className).toContain('flex-col');
+    expect(piles.className).not.toContain('grid-rows');
+    const [space, , mine] = Array.from(piles.children);
+    expect(space.hasAttribute('data-piles-space')).toBe(true);
+    expect(space.className).toContain('min-h-0'); // the empty space can shrink to nothing
+    expect(mine.hasAttribute('data-my-melds')).toBe(true);
+    expect(mine.className).not.toContain('min-h-0'); // your melds keep their height
+    expect(space.className).toContain('flex-[1_1_0%]');
+    expect(mine.className).toContain('flex-[1_1_0%]');
+  });
+  it('when the page would run off the bottom, your melds move up beside the piles (wider screens)', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    // The page is 1000px tall with your melds in their own row, 790px with them beside the piles.
+    const tall = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => (document.querySelector('[data-my-melds-beside]') ? 790 : 1000));
+    vi.stubGlobal('innerHeight', 800);
+    const melds = [1, 2, 3].map((i) => ({ id: `m1-${i}`, kind: 'set', ownerSeat: 0, cards: ['hearts', 'clubs', 'spades'].map((suit) => nat(i + 4, suit)) }));
+    const { container, unmount } = render(<TableView matchId="m1" initial={{ ...baseView, melds }} />);
+    const left = container.querySelector('[data-my-melds-beside="left"]')!;
+    const right = container.querySelector('[data-my-melds-beside="right"]')!;
+    expect(left.querySelectorAll('[data-meld]').length + right.querySelectorAll('[data-meld]').length).toBe(3);
+    expect(left.querySelectorAll('[data-meld]').length).toBeGreaterThan(0);
+    expect(right.querySelectorAll('[data-meld]').length).toBeGreaterThan(0);
+    expect(container.querySelector('[data-my-melds]')!.children).toHaveLength(0);
+    unmount();
+    // Room to spare: they stay in their own row in front of you.
+    tall.mockImplementation(() => 700);
+    const roomy = render(<TableView matchId="m1" initial={{ ...baseView, melds }} />);
+    expect(roomy.container.querySelector('[data-my-melds-beside]')).toBeNull();
+    expect(roomy.container.querySelector('[data-my-melds]')!.querySelectorAll('[data-meld]')).toHaveLength(3);
+    tall.mockRestore();
+    vi.unstubAllGlobals();
+  });
+  it('...but stay in their own row if beside the piles would be no shorter (a side had to wrap)', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    const tall = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => 1000);
+    vi.stubGlobal('innerHeight', 800);
+    const melds = [1, 2].map((i) => ({ id: `m1-${i}`, kind: 'set', ownerSeat: 0, cards: ['hearts', 'clubs', 'spades'].map((suit) => nat(i + 4, suit)) }));
+    const { container } = render(<TableView matchId="m1" initial={{ ...baseView, melds }} />);
+    expect(container.querySelector('[data-my-melds-beside]')).toBeNull();
+    expect(container.querySelector('[data-my-melds]')!.querySelectorAll('[data-meld]')).toHaveLength(2);
+    tall.mockRestore();
+    vi.unstubAllGlobals();
+  });
+  it('melds beside the piles are split by width, so a long run sits alone on its side', () => {
+    const m = (id: string, kind: string, n: number) => ({ id, kind, ownerSeat: 0, cards: Array.from({ length: n }, (_, i) => nat(i + 2, 'hearts')) }) as any;
+    const { left, right } = splitMeldsByWidth([m('a', 'set', 3), m('b', 'run', 4), m('c', 'set', 3)]);
+    expect(left.map((x) => x.id)).toEqual(['b']);
+    expect(right.map((x) => x.id)).toEqual(['a', 'c']); // table order kept
   });
   it('your plate says "1 card" when you hold one', () => {
     const { container } = render(<TableView matchId="m1" initial={{ ...baseView, you: { ...baseView.you, hand: [nat(4, 'clubs')], handCount: 1, score: 1 } }} />);
