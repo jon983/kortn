@@ -23,7 +23,7 @@ import { TableSurface } from './TableSurface';
 import { useCentrePadding } from './useCentrePadding';
 import { countLine } from './countLine';
 import { joinCallAction } from '../../../app/actions/call';
-import { arrangeRun, type Action } from '../../kalooki';
+import { extendRun, type Action } from '../../kalooki';
 import type { ClientView, ServerAction } from '../../server';
 
 /** Secondary table buttons (Sort, Add space, run ends): cream pills with a green edge. */
@@ -459,8 +459,8 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
     // Placing a joker on a run can go on either end — if both are legal and
     // distinct, let the player choose which end rather than picking for them.
     if (meld?.kind === 'run' && adds.some((c) => c.kind === 'joker')) {
-      const low = arrangeRun([...meld.cards, ...adds], 'low');
-      const high = arrangeRun([...meld.cards, ...adds], 'high');
+      const low = extendRun(meld.cards, adds, 'low')?.cards ?? null;
+      const high = extendRun(meld.cards, adds, 'high')?.cards ?? null;
       const key = (cs: typeof low) => (cs ? cs.map((c) => c.id).join(',') : '');
       if (low && high && key(low) !== key(high)) {
         setPendingLayoff({ meldId });

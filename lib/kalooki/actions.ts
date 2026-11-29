@@ -1,7 +1,7 @@
 import { MatchState, RoundState } from './state';
 import type { GoOutType } from './state';
 import type { MeldKind } from './melds';
-import { validateMeld, validateSet, arrangeRun } from './melds';
+import { validateMeld, validateSet, extendRun } from './melds';
 import { shuffle } from './rng';
 import type { Card } from './cards';
 
@@ -200,30 +200,35 @@ export function applyAction(match: MatchState, seat: number, action: Action, rng
       const meld = round.melds.find((m) => m.id === action.meldId);
       if (!meld) return { ok: false, reason: 'Meld not found.' };
 
-      const arrange = (cs: Card[]): Card[] | null =>
-        meld.kind === 'set' ? (validateSet(cs).valid ? cs : null) : arrangeRun(cs, action.end);
-
-      // 1) Prefer joker retrieval: drop one joker and see if the naturals complete
-      //    the meld (run needs exactly the one missing card; a set must reach four).
       let retrievedJoker: Card | null = null;
       let rebuilt: Card[] | null = null;
-      if (adds.every((c) => c.kind === 'natural')) {
-        for (const jk of meld.cards.filter((c) => c.kind === 'joker')) {
-          const cand = arrange([...meld.cards.filter((c) => c.id !== jk.id), ...adds]);
-          if (!cand) continue;
-          if (meld.kind === 'run' && adds.length !== 1) continue;
-          if (meld.kind === 'set' && cand.length !== 4) continue;
-          retrievedJoker = jk;
-          rebuilt = cand;
-          break;
+      let freedBy: Card[] = adds;
+      if (meld.kind === 'run') {
+        // Jokers keep the rank they stand for; one comes back only when a natural
+        // lands on exactly that rank (not when the run just grows past it).
+        const ext = extendRun(meld.cards, adds, action.end);
+        if (!ext) return { ok: false, reason: 'Those cards can’t be laid off there.' };
+        rebuilt = ext.cards;
+        retrievedJoker = ext.freedJoker;
+        if (ext.freedBy) freedBy = [ext.freedBy];
+      } else {
+        // A set: naturals bringing it to four of a kind free a joker; otherwise
+        // a plain lay-off leaves any joker in place.
+        if (adds.every((c) => c.kind === 'natural')) {
+          for (const jk of meld.cards.filter((c) => c.kind === 'joker')) {
+            const cand = [...meld.cards.filter((c) => c.id !== jk.id), ...adds];
+            if (cand.length !== 4 || !validateSet(cand).valid) continue;
+            retrievedJoker = jk;
+            rebuilt = cand;
+            break;
+          }
         }
-      }
-
-      // 2) Otherwise a plain lay-off, leaving any joker in place.
-      if (!rebuilt) {
-        if (meld.kind === 'set' && meld.cards.length >= 4) return { ok: false, reason: 'That set is closed.' };
-        rebuilt = arrange([...meld.cards, ...adds]);
-        if (!rebuilt) return { ok: false, reason: 'Those cards can’t be laid off there.' };
+        if (!rebuilt) {
+          if (meld.cards.length >= 4) return { ok: false, reason: 'That set is closed.' };
+          const cand = [...meld.cards, ...adds];
+          if (!validateSet(cand).valid) return { ok: false, reason: 'Those cards can’t be laid off there.' };
+          rebuilt = cand;
+        }
       }
 
       const next = cloneRound(round);
@@ -237,7 +242,7 @@ export function applyAction(match: MatchState, seat: number, action: Action, rng
         next.jokerRetrievals = [...(next.jokerRetrievals ?? []), {
           jokerId: retrievedJoker.id,
           meldId: meld.id,
-          naturalIds: adds.map((c) => c.id),
+          naturalIds: freedBy.map((c) => c.id),
           jokerIndex: meld.cards.findIndex((c) => c.id === retrievedJoker!.id),
         }];
       }

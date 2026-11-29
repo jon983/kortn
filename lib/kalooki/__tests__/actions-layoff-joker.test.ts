@@ -104,4 +104,43 @@ describe('layoff → joker retrieval', () => {
     const r3 = applyAction(r1.match, 0, { type: 'layoff', cardIds: ['A-joker'], meldId: 'm1-0' }, () => 0.5);
     expect(r3.ok).toBe(false);
   });
+
+  it('a run: a natural that extends past the joker leaves the joker where it is', () => {
+    // [joker as 3h]-4h-5h; laying off 6h extends the run — the joker still stands for the 3h.
+    const m = fixture({ kind: 'run', cards: [joker(), nat(4, 'hearts', 'B'), nat(5, 'hearts', 'B')] }, [nat(6, 'hearts'), nat(2, 'hearts')]);
+    const r = applyAction(m, 0, { type: 'layoff', cardIds: ['A-hearts-6'], meldId: 'm1-0', end: 'high' }, () => 0.5);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.match.round.melds[0].cards.map((c) => c.id)).toEqual(['A-joker', 'B-hearts-4', 'B-hearts-5', 'A-hearts-6']);
+    expect(r.match.round.players[0].hand.map((c) => c.id)).toEqual(['A-hearts-2']);
+    expect(r.match.round.jokerObligation ?? []).toEqual([]);
+    // ...and the 2h still goes on the low end, below the joker.
+    const r2 = applyAction(r.match, 0, { type: 'layoff', cardIds: ['A-hearts-2'], meldId: 'm1-0' }, () => 0.5);
+    expect(r2.ok).toBe(true);
+    if (!r2.ok) return;
+    expect(r2.match.round.melds[0].cards.map((c) => c.id)).toEqual(['A-hearts-2', 'A-joker', 'B-hearts-4', 'B-hearts-5', 'A-hearts-6']);
+  });
+
+  it('a run: an end joker comes back only for its own card', () => {
+    // 4h-5h-[joker as 6h]: the 3h extends; the 6h reclaims.
+    const cards = [nat(4, 'hearts', 'B'), nat(5, 'hearts', 'B'), joker()];
+    const low = applyAction(fixture({ kind: 'run', cards }, [nat(3, 'hearts')]), 0, { type: 'layoff', cardIds: ['A-hearts-3'], meldId: 'm1-0' }, () => 0.5);
+    expect(low.ok && low.match.round.melds[0].cards.map((c) => c.id)).toEqual(['A-hearts-3', 'B-hearts-4', 'B-hearts-5', 'A-joker']);
+    const own = applyAction(fixture({ kind: 'run', cards }, [nat(6, 'hearts')]), 0, { type: 'layoff', cardIds: ['A-hearts-6'], meldId: 'm1-0' }, () => 0.5);
+    expect(own.ok && own.match.round.jokerObligation).toEqual(['A-joker']);
+  });
+
+  it('a run: laying off the joker’s card plus an extension reclaims the joker, and putting it back restores its slot', () => {
+    const m = fixture({ kind: 'run', cards: [joker(), nat(4, 'hearts', 'B'), nat(5, 'hearts', 'B')] }, [nat(3, 'hearts'), nat(6, 'hearts'), nat(9, 'clubs')]);
+    const r = applyAction(m, 0, { type: 'layoff', cardIds: ['A-hearts-3', 'A-hearts-6'], meldId: 'm1-0' }, () => 0.5);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.match.round.melds[0].cards.map((c) => c.id)).toEqual(['A-hearts-3', 'B-hearts-4', 'B-hearts-5', 'A-hearts-6']);
+    expect(r.match.round.jokerRetrievals?.[0].naturalIds).toEqual(['A-hearts-3']);
+    const back = applyAction(r.match, 0, { type: 'returnJoker' }, () => 0.5);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(back.match.round.melds[0].cards.map((c) => c.id)).toEqual(['A-joker', 'B-hearts-4', 'B-hearts-5', 'A-hearts-6']);
+    expect(back.match.round.players[0].hand.map((c) => c.id).sort()).toEqual(['A-clubs-9', 'A-hearts-3']);
+  });
 });
