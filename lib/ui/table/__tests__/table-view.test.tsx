@@ -124,6 +124,24 @@ describe('TableView', () => {
     expect(store.get('kortn-turn-sound')).toBe('marimba');
     vi.unstubAllGlobals();
   });
+  it('the settings menu can make the meld cards big, and remembers it', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } });
+    const view = { ...baseView, melds: [{ id: 'm1-0', kind: 'run', ownerSeat: 0, cards: [nat(4, 'hearts'), nat(5, 'hearts'), nat(6, 'hearts')] }] };
+    const { container, unmount } = render(<TableView matchId="m1" initial={view} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Volume' }));
+    expect(screen.getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'true');
+    expect(container.querySelector('[data-meld="m1-0"]')!.hasAttribute('data-big')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Big' }));
+    expect(screen.getByRole('button', { name: 'Big' })).toHaveAttribute('aria-pressed', 'true');
+    expect(container.querySelector('[data-meld="m1-0"]')!.hasAttribute('data-big')).toBe(true);
+    expect(store.get('kortn-big-melds')).toBe('1');
+    unmount();
+    // next visit: still big
+    const again = render(<TableView matchId="m1" initial={view} />);
+    expect(again.container.querySelector('[data-meld="m1-0"]')!.hasAttribute('data-big')).toBe(true);
+    vi.unstubAllGlobals();
+  });
   it('Scores opens the order pad', () => {
     render(<TableView matchId="m1" initial={{ ...baseView, history: [] }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Scores' }));

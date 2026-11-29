@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Card as CardFace } from './Card';
 import { cardColor, layoutMeld, type Card, type TableMeld } from '../../kalooki';
+import { useBigMelds } from './meldSize';
 
 export function MeldPile({ meld, onClick, armed, flash }: { meld: TableMeld; onClick?: () => void; armed?: boolean; flash?: boolean }) {
   const ordered = layoutMeld(meld.cards, meld.kind);
+  // Big melds use hand-size cards, each still showing its index past the next one.
+  const big = useBigMelds();
+  const size = big ? 'md' : 'sm';
+  const back = big ? 'h-32 w-24' : 'h-24 w-16';
+  const overlap = big ? '-ml-12' : '-ml-8';
   // Settle in once when the meld first lands; after that, step aside so a lay-off's pulse can show
   // (the settle is unlayered CSS and would otherwise override Tailwind's animate-pulse).
   const [landing, setLanding] = useState(true);
@@ -24,12 +30,12 @@ export function MeldPile({ meld, onClick, armed, flash }: { meld: TableMeld; onC
       naturals[0] ??
       meld.cards[0];
     return (
-      <div className={`${motion} relative rounded-lg p-1 ${armedCls} ${landing ? '' : flashCls}`} onClick={onClick} data-meld={meld.id}>
+      <div className={`${motion} relative rounded-lg p-1 ${armedCls} ${landing ? '' : flashCls}`} onClick={onClick} data-meld={meld.id} data-big={big || undefined}>
         {/* stacked shadows behind, to read as a pile of four */}
-        <span className="pointer-events-none absolute left-2.5 top-2.5 h-24 w-16 rounded-md border border-[#cfc9b4] bg-[#eae4d3] shadow" />
-        <span className="pointer-events-none absolute left-2 top-2 h-24 w-16 rounded-md border border-[#cfc9b4] bg-[#efe9d8] shadow" />
-        <span className="pointer-events-none absolute left-1.5 top-1.5 h-24 w-16 rounded-md border border-[#cfc9b4] bg-[#f3edda] shadow" />
-        <div className="relative"><CardFace card={top} size="sm" /></div>
+        <span className={`pointer-events-none absolute left-2.5 top-2.5 ${back} rounded-md border border-[#cfc9b4] bg-[#eae4d3] shadow`} />
+        <span className={`pointer-events-none absolute left-2 top-2 ${back} rounded-md border border-[#cfc9b4] bg-[#efe9d8] shadow`} />
+        <span className={`pointer-events-none absolute left-1.5 top-1.5 ${back} rounded-md border border-[#cfc9b4] bg-[#f3edda] shadow`} />
+        <div className="relative"><CardFace card={top} size={size} /></div>
       </div>
     );
   }
@@ -39,9 +45,10 @@ export function MeldPile({ meld, onClick, armed, flash }: { meld: TableMeld; onC
       className={`${motion} flex rounded-lg p-1 ${armedCls} ${landing ? '' : flashCls}`}
       onClick={onClick}
       data-meld={meld.id}
+      data-big={big || undefined}
     >
       {ordered.map((c) => (
-        <div key={c.id} className="-ml-8 first:ml-0"><CardFace card={c} size="sm" /></div>
+        <div key={c.id} className={`${overlap} first:ml-0`}><CardFace card={c} size={size} /></div>
       ))}
     </div>
   );

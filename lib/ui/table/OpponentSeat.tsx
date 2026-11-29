@@ -1,5 +1,6 @@
 import { CardBack } from './CardBack';
 import { MeldPile } from './MeldPile';
+import { useBigMelds } from './meldSize';
 import type { TableMeld, Pack } from '../../kalooki';
 import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Avatar } from '../Avatar';
@@ -49,6 +50,7 @@ export function OpponentSeat({
   const seatRef = useRef<HTMLDivElement>(null);
   const meldsRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<number | null>(null);
+  const bigMelds = useBigMelds();
   useLayoutEffect(() => {
     const seatEl = seatRef.current, meldsEl = meldsRef.current;
     if (!side || heightBudget == null || !seatEl || !meldsEl || melds.length === 0) { setRows(null); return; }
@@ -57,7 +59,7 @@ export function OpponentSeat({
     const pileH = Math.max(0, ...Array.from(meldsEl.children, (c) => (c as HTMLElement).offsetHeight)) || PILE_H;
     const r = meldRows(melds.length, heightBudget - 16 - above, pileH);
     setRows(r >= melds.length ? null : r);
-  }, [side, heightBudget, melds.length]);
+  }, [side, heightBudget, melds.length, bigMelds]);
   // Prefer the real per-card packs; fall back to alternating if not provided.
   const allPacks: Pack[] = handPacks && handPacks.length
     ? handPacks
