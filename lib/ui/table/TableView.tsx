@@ -8,9 +8,10 @@ import { playYourTurn, playHandEnd, unlockAudioOnce, primeAudio, setVolume as se
 import { playAction, getTableView } from '../../../app/actions/play';
 import { Hand, sortHand } from './Hand';
 import { OpponentSeat, SEAT_LABEL, TurnRibbon } from './OpponentSeat';
-import { ChatIcon, SpeakerIcon, ScoresIcon, RefreshIcon } from './icons';
+import { ChatIcon, CogIcon, ScoresIcon, RefreshIcon } from './icons';
 import { StockDiscard } from './StockDiscard';
 import { MeldPile } from './MeldPile';
+import { BigMeldsContext, BIG_MELDS_KEY } from './meldSize';
 import { Card as CardFace } from './Card';
 import { CardBack } from './CardBack';
 import { ActionBar, LayingDownTray } from './ActionBar';
@@ -80,7 +81,8 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
   const [videoVolume, setVideoVolume] = useState(1);
   // Which your-turn sound plays (picked in the same popover; saved).
   const [turnSound, setTurnSoundState] = useState<TurnSound>('knock');
-  const [volOpen, setVolOpen] = useState(false);
+  const [bigMelds, setBigMelds] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
   // While a discard is in flight/settling, keep showing the thrown card on the pile
@@ -175,7 +177,12 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
       if (!Number.isNaN(savedVideo)) setVideoVolume(Math.max(0, Math.min(1, savedVideo)));
     } catch { /* ignore */ }
     setTurnSoundState(savedTurnSound());
+    try { setBigMelds(localStorage.getItem(BIG_MELDS_KEY) === '1'); } catch { /* ignore */ }
   }, []);
+  function onPickBigMelds(big: boolean) {
+    setBigMelds(big);
+    try { localStorage.setItem(BIG_MELDS_KEY, big ? '1' : '0'); } catch { /* ignore */ }
+  }
   // Push volume into the sound engine and persist it whenever it changes.
   useEffect(() => {
     setSoundVolume(volume);
@@ -531,6 +538,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
 
   return (
     <CallProvider fetchCredentials={() => joinCallAction(matchId)} enabled={!view.matchFinished} volume={videoVolume}>
+    <BigMeldsContext.Provider value={bigMelds}>
     <div ref={rootRef} className="relative flex min-h-screen flex-col text-bone">
       {/* status bar: the deli's green header with printed tags. */}
       {/* Phones: controls on one row, whose move on a full-width row beneath.
@@ -578,13 +586,14 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
           <span className="relative">
             <button
               type="button"
-              aria-label="Volume"
-              onClick={() => setVolOpen((o) => !o)}
+              aria-label="Settings"
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen((o) => !o)}
               className={ICON_TAG}
             >
-              <SpeakerIcon volume={Math.max(volume, videoVolume)} />
+              <CogIcon />
             </button>
-            {volOpen && (
+            {settingsOpen && (
               <div className="deli-paper absolute right-0 top-full z-50 mt-1.5 grid grid-cols-[auto_auto_auto] items-center gap-x-2 gap-y-2.5 rounded-md px-3 py-2.5 text-deli-green shadow-xl">
                 {([
                   { label: 'Video', value: videoVolume, onInput: onVideoVolumeInput, onRelease: undefined },
@@ -617,6 +626,21 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
                       className={`rounded-full border border-deli-green px-2 py-0.5 font-cond text-[12px] font-bold uppercase tracking-[.06em] ${turnSound === t.id ? 'bg-deli-green text-deli-cream' : 'hover:bg-deli-green/10'}`}
                     >
                       {t.label}
+                    </button>
+                  ))}
+                </div>
+                {/* meld card size: the table's melds at the size of your own hand */}
+                <span className="whitespace-nowrap font-sans-deli text-[10px] font-semibold uppercase tracking-[.14em]">Melds</span>
+                <div className="col-span-2 flex gap-1">
+                  {([['Normal', false], ['Big', true]] as const).map(([label, big]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={bigMelds === big}
+                      onClick={() => onPickBigMelds(big)}
+                      className={`rounded-full border border-deli-green px-2 py-0.5 font-cond text-[12px] font-bold uppercase tracking-[.06em] ${bigMelds === big ? 'bg-deli-green text-deli-cream' : 'hover:bg-deli-green/10'}`}
+                    >
+                      {label}
                     </button>
                   ))}
                 </div>
@@ -866,6 +890,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
         <RoundSummary view={view} onReady={() => submit({ type: 'readyNext' })} />
       ))}
     </div>
+    </BigMeldsContext.Provider>
     </CallProvider>
   );
 }
