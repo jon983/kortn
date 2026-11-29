@@ -8,7 +8,7 @@ import { playYourTurn, playHandEnd, unlockAudioOnce, primeAudio, setVolume as se
 import { playAction, getTableView } from '../../../app/actions/play';
 import { Hand, sortHand } from './Hand';
 import { OpponentSeat, SEAT_LABEL, TurnRibbon } from './OpponentSeat';
-import { ChatIcon, SpeakerIcon, ScoresIcon, RefreshIcon } from './icons';
+import { ChatIcon, CogIcon, ScoresIcon, RefreshIcon } from './icons';
 import { StockDiscard } from './StockDiscard';
 import { MeldPile } from './MeldPile';
 import { BigMeldsContext, BIG_MELDS_KEY } from './meldSize';
@@ -82,7 +82,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
   // Which your-turn sound plays (picked in the same popover; saved).
   const [turnSound, setTurnSoundState] = useState<TurnSound>('knock');
   const [bigMelds, setBigMelds] = useState(false);
-  const [volOpen, setVolOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
   // While a discard is in flight/settling, keep showing the thrown card on the pile
@@ -586,13 +586,14 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
           <span className="relative">
             <button
               type="button"
-              aria-label="Volume"
-              onClick={() => setVolOpen((o) => !o)}
+              aria-label="Settings"
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen((o) => !o)}
               className={ICON_TAG}
             >
-              <SpeakerIcon volume={Math.max(volume, videoVolume)} />
+              <CogIcon />
             </button>
-            {volOpen && (
+            {settingsOpen && (
               <div className="deli-paper absolute right-0 top-full z-50 mt-1.5 grid grid-cols-[auto_auto_auto] items-center gap-x-2 gap-y-2.5 rounded-md px-3 py-2.5 text-deli-green shadow-xl">
                 {([
                   { label: 'Video', value: videoVolume, onInput: onVideoVolumeInput, onRelease: undefined },

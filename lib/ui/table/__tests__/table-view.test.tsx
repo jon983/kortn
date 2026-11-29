@@ -99,11 +99,11 @@ describe('TableView', () => {
     expect(you.textContent).not.toContain('Ruth');
     expect(you.querySelector('[data-turn-ribbon]')).not.toBeNull();
   });
-  it('the volume control has two settings: video and your-turn chime, each saved', () => {
+  it('the settings cog has two volumes: video and your-turn chime, each saved', () => {
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } });
     render(<TableView matchId="m1" initial={baseView} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Volume' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const video = screen.getByRole('slider', { name: 'Video volume' });
     const turn = screen.getByRole('slider', { name: 'Your turn volume' });
     fireEvent.change(video, { target: { value: '25' } });
@@ -112,11 +112,11 @@ describe('TableView', () => {
     expect(store.get('kortn-volume')).toBe('0.6');
     vi.unstubAllGlobals();
   });
-  it('the volume control lets you pick the your-turn sound (knock by default), and saves it', () => {
+  it('the settings cog lets you pick the your-turn sound (knock by default), and saves it', () => {
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } });
     render(<TableView matchId="m1" initial={baseView} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Volume' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('button', { name: 'Knock' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Marimba' }));
     expect(screen.getByRole('button', { name: 'Marimba' })).toHaveAttribute('aria-pressed', 'true');
@@ -124,12 +124,12 @@ describe('TableView', () => {
     expect(store.get('kortn-turn-sound')).toBe('marimba');
     vi.unstubAllGlobals();
   });
-  it('the settings menu can make the meld cards big, and remembers it', () => {
+  it('the settings cog can make the meld cards big, and remembers it', () => {
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } });
     const view = { ...baseView, melds: [{ id: 'm1-0', kind: 'run', ownerSeat: 0, cards: [nat(4, 'hearts'), nat(5, 'hearts'), nat(6, 'hearts')] }] };
     const { container, unmount } = render(<TableView matchId="m1" initial={view} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Volume' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'true');
     expect(container.querySelector('[data-meld="m1-0"]')!.hasAttribute('data-big')).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Big' }));

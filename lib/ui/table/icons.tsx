@@ -14,12 +14,11 @@ export const ChatIcon = () => (
   <LineIcon><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" /></LineIcon>
 );
 
-/** Speaker: two waves at full volume, one when low, a cross when muted. */
-export const SpeakerIcon = ({ volume }: { volume: number }) => (
+/** Cog: the table settings (volumes, your-turn sound, meld size). */
+export const CogIcon = () => (
   <LineIcon>
-    <path d="M4 9h4l5-4v14l-5-4H4z" />
-    {volume === 0 ? <path d="m17 9 5 6M22 9l-5 6" /> : <path d="M16.5 9.5a3.5 3.5 0 0 1 0 5" />}
-    {volume >= 0.5 && <path d="M19 7a7 7 0 0 1 0 10" />}
+    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+    <circle cx="12" cy="12" r="3" />
   </LineIcon>
 );
 
