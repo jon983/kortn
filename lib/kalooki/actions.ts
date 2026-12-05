@@ -29,6 +29,12 @@ const cloneRound = (r: RoundState): RoundState => ({
 });
 const withRound = (m: MatchState, round: RoundState): MatchState => ({ ...m, round });
 
+// You go out by discarding, so a play must leave you a card you could discard.
+// A reclaimed joker you still owe a meld doesn't count — it can't be discarded.
+const NO_DISCARD_LEFT = 'Keep a card in your hand to discard.';
+const leavesADiscard = (hand: Card[], owedJokers: string[] = []): boolean =>
+  hand.some((c) => !owedJokers.includes(c.id));
+
 function ensureStock(round: RoundState, rng: () => number): void {
   if (round.stock.length === 0 && round.discard.length > 1) {
     const top = round.discard.pop()!;
@@ -167,6 +173,7 @@ export function applyAction(match: MatchState, seat: number, action: Action, rng
       }
 
       player.hand = player.hand.filter((c) => !usedIds.has(c.id));
+      if (!leavesADiscard(player.hand, next.jokerObligation)) return { ok: false, reason: NO_DISCARD_LEFT };
       let seq = next.melds.length;
       for (const b of built) {
         next.melds.push({ id: `m${match.roundNumber}-${seq++}`, kind: b.kind, ownerSeat: seat, cards: b.cards });
@@ -246,6 +253,7 @@ export function applyAction(match: MatchState, seat: number, action: Action, rng
           jokerIndex: meld.cards.findIndex((c) => c.id === retrievedJoker!.id),
         }];
       }
+      if (!leavesADiscard(p.hand, next.jokerObligation)) return { ok: false, reason: NO_DISCARD_LEFT };
       if (nMeld.ownerSeat !== seat) next.addedToOpponentThisTurn = true;
       return { ok: true, match: withRound(match, next) };
     }
@@ -286,6 +294,7 @@ export function applyAction(match: MatchState, seat: number, action: Action, rng
       const nv = validateMeld(newCards, action.newMeld.kind);
       if (!nv.valid) return { ok: false, reason: nv.reason };
       next.players[seat].hand = next.players[seat].hand.filter((c) => !used.has(c.id));
+      if (!leavesADiscard(next.players[seat].hand, next.jokerObligation)) return { ok: false, reason: NO_DISCARD_LEFT };
       next.melds.push({ id: `m${match.roundNumber}-${next.melds.length}`, kind: action.newMeld.kind, ownerSeat: seat, cards: nv.resolved.map((r) => r.card) });
       return { ok: true, match: withRound(match, next) };
     }

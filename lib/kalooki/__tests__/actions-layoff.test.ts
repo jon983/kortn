@@ -9,7 +9,7 @@ const nat = (rank: number, suit: string, pack = 'A'): Card =>
 function fixtureWithMeld(): MatchState {
   const run = [nat(4, 'hearts'), nat(5, 'hearts'), nat(6, 'hearts')];
   const round = {
-    players: [{ seat: 0, hand: [nat(7, 'hearts')], hasOpened: true }, { seat: 1, hand: [], hasOpened: true }],
+    players: [{ seat: 0, hand: [nat(7, 'hearts'), nat(13, 'spades')], hasOpened: true }, { seat: 1, hand: [], hasOpened: true }],
     melds: [{ id: 'm1-0', kind: 'run' as const, ownerSeat: 0, cards: run }],
     stock: [nat(2, 'clubs')], discard: [], turn: 0, dealerSeat: 1,
     phase: 'awaitingDiscard' as const, drawObligation: null, addedToOpponentThisTurn: false,
@@ -26,7 +26,7 @@ describe('layoff', () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.match.round.melds[0].cards).toHaveLength(4);
-      expect(r.match.round.players[0].hand).toHaveLength(0);
+      expect(r.match.round.players[0].hand.map((c) => c.id)).toEqual(['A-spades-13']);
     }
   });
 
