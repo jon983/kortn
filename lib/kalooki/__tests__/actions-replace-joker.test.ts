@@ -11,7 +11,7 @@ function fixture(): MatchState {
   // Table run 4h-[joker as 5h]-6h owned by seat 1. Seat 0 holds the natural 5h
   // plus two more hearts (3h,7h... actually 5h natural + a fresh meld 9c/9d/9h to re-home joker).
   const tableRun = [nat(4, 'hearts', 'B'), joker('A'), nat(6, 'hearts', 'B')];
-  const hand = [nat(5, 'hearts'), nat(9, 'clubs'), nat(9, 'diamonds')];
+  const hand = [nat(5, 'hearts'), nat(9, 'clubs'), nat(9, 'diamonds'), nat(2, 'spades')];
   const round = {
     players: [{ seat: 0, hand, hasOpened: true }, { seat: 1, hand: [], hasOpened: true }],
     melds: [{ id: 'm1-0', kind: 'run' as const, ownerSeat: 1, cards: tableRun }],
@@ -52,7 +52,7 @@ describe('replaceJoker (run)', () => {
   it('rejects when the natural cannot legally replace the joker in the run', () => {
     const m = fixture();
     // 4h-[joker as 5h]-6h; inserting 7h yields 4h,7h,6h which is not a valid run.
-    m.round.players[0].hand = [nat(7, 'hearts'), nat(9, 'clubs'), nat(9, 'diamonds')];
+    m.round.players[0].hand = [nat(7, 'hearts'), nat(9, 'clubs'), nat(9, 'diamonds'), nat(2, 'spades')];
     const r = applyAction(m, 0, {
       type: 'replaceJoker', meldId: 'm1-0', jokerId: 'A-joker', naturalCardId: 'A-hearts-7',
       newMeld: { kind: 'set', cardIds: ['A-joker', 'A-clubs-9', 'A-diamonds-9'] },
@@ -65,7 +65,7 @@ function setFixture(): MatchState {
   // Table set of rank 9 owned by seat 1: 9c, 9h, [joker as 9s].
   const tableSet = [nat(9, 'clubs', 'B'), nat(9, 'hearts', 'B'), joker('A')];
   // Seat 0 holds the natural 9s (absent suit) plus two diamonds to re-home the joker.
-  const hand = [nat(9, 'spades'), nat(4, 'diamonds'), nat(6, 'diamonds')];
+  const hand = [nat(9, 'spades'), nat(4, 'diamonds'), nat(6, 'diamonds'), nat(2, 'clubs')];
   const round = {
     players: [{ seat: 0, hand, hasOpened: true }, { seat: 1, hand: [], hasOpened: true }],
     melds: [{ id: 'm1-0', kind: 'set' as const, ownerSeat: 1, cards: tableSet }],
