@@ -8,14 +8,14 @@ const TOKEN_TTL_S = 6 * 60 * 60;
 
 export type CallCredentials = { ok: true; url: string; token: string } | { ok: false; reason: string };
 
-/** A join pass for this game's video call — only for players seated in a game in play. */
+/** A join pass for this game's video call — only for players seated in a game that has started (it stays open after the game ends). */
 export async function getCallCredentials(
   deps: { db: DB; daily: DailyClient; now?: () => number },
   input: { matchId: string; userId: string; displayName: string },
 ): Promise<CallCredentials> {
   const match = await getMatch(deps.db, input.matchId);
   if (!match) return { ok: false, reason: 'No such game' };
-  if (match.status !== 'active') return { ok: false, reason: 'This game isn’t in play' };
+  if (match.status === 'lobby') return { ok: false, reason: 'This game hasn’t started' };
   const seat = await resolveSeat(deps.db, input.matchId, input.userId);
   if (seat === null) return { ok: false, reason: 'Not a player in this game' };
 

@@ -615,7 +615,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
   }
 
   return (
-    <CallProvider fetchCredentials={() => joinCallAction(matchId)} enabled={!view.matchFinished} volume={videoVolume}>
+    <CallProvider fetchCredentials={() => joinCallAction(matchId)} volume={videoVolume}>
     <BigMeldsContext.Provider value={bigMelds}>
     <div ref={rootRef} className="relative flex min-h-screen flex-col text-bone">
       {/* status bar: the deli's green header with printed tags. */}
@@ -639,7 +639,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
         </span>
         <span className="order-last flex w-full items-center justify-center gap-3 sm:order-none sm:w-auto sm:justify-self-center">
           {/* Phones: call buttons live on this second row so the top row never overflows. */}
-          {!view.matchFinished && <span className="sm:hidden"><CallControls /></span>}
+          <span className="sm:hidden"><CallControls /></span>
           {isMyTurn(view) ? (
             <span key={`turn-${view.roundNumber}-${view.currentTurn}`} className="deli-ribbon deli-ribbon--red deli-ribbon-drop !px-7 !py-1 !text-[12px] sm:!py-1.5 sm:!text-[13px]">
               Your turn
@@ -649,7 +649,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
           )}
         </span>
         <span className="flex items-center gap-1.5 justify-self-end sm:gap-2">
-          {!view.matchFinished && <span className="hidden sm:inline-flex"><CallControls /></span>}
+          <span className="hidden sm:inline-flex"><CallControls /></span>
           <button
             type="button"
             aria-label={chatOpen ? 'Close chat' : 'Open chat'}

@@ -28,9 +28,8 @@ const remembered = () => { try { return localStorage.getItem(AUTO_KEY) === '1'; 
  * Owns the game's Daily call: created only when the player taps to join (or
  * rejoins automatically if they were in the call last time on this device).
  */
-export function CallProvider({ fetchCredentials, enabled = true, volume = 1, children }: {
+export function CallProvider({ fetchCredentials, volume = 1, children }: {
   fetchCredentials: () => Promise<Credentials>;
-  enabled?: boolean;
   /** How loud the other players are, 0..1 (0 mutes them). The video slider in the volume control. */
   volume?: number;
   children: ReactNode;
@@ -80,12 +79,10 @@ export function CallProvider({ fetchCredentials, enabled = true, volume = 1, chi
   }, [teardown]);
 
   useEffect(() => {
-    if (enabled && remembered()) void join();
+    if (remembered()) void join();
     return () => { void teardown(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per table mount
   }, []);
-
-  useEffect(() => { if (!enabled && callRef.current) void leave(); }, [enabled, leave]);
 
   return (
     <CallCtx.Provider value={{ state, error, join, leave }}>
