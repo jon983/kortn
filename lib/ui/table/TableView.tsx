@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useMatchStream, type ChatLine } from './useMatchStream';
 import { ChatPanel } from './ChatPanel';
 import { playYourTurn, playHandEnd, unlockAudioOnce, primeAudio, setVolume as setSoundVolume, setTurnSound, savedTurnSound, TURN_SOUNDS, type TurnSound } from './sounds';
-import { playAction, getTableView } from '../../../app/actions/play';
+import { getTableView } from '../../../app/actions/play';
+import { sendMove } from './send-move';
 import { Hand, sortHand } from './Hand';
 import { OpponentSeat, SEAT_LABEL, TurnRibbon } from './OpponentSeat';
 import { ChatIcon, CogIcon, ScoresIcon, RefreshIcon } from './icons';
@@ -107,6 +108,10 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
   // so the previous top never flashes back before the server state catches up.
   const [discardHold, setDiscardHold] = useState<import('../../kalooki').Card | null>(null);
   const pendingDiscard = useRef<import('../../kalooki').Card | null>(null);
+  // A draw is on its way to the server. The draw flies into the hand on the tap,
+  // before the server answers, so a second tap would fly a second card: ignore
+  // taps until the table moves on (or the draw is refused).
+  const drawPending = useRef(false);
   // Melds that just appeared/grew — pulse them so everyone sees what was laid down.
   const [flashMelds, setFlashMelds] = useState<string[]>([]);
   // Melds the local player just changed — their fly animation is launched
@@ -372,6 +377,8 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
     return () => clearTimeout(clear);
   }, [view.melds]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { drawPending.current = false; }, [view.phase, view.currentTurn, view.roundNumber]);
+
   // Release the discard hold once the real pile top is the card we threw.
   useEffect(() => {
     if (!discardHold) return;
@@ -505,7 +512,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
     selected.length >= 1 && !obligationId;
 
   async function submit(action: ServerAction) {
-    const res = await playAction(matchId, action);
+    const res = await sendMove(matchId, action);
     if (!res.ok) setToast(res.reason ?? 'illegal move');
   }
 
@@ -580,18 +587,27 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
     </div>
   );
 
-  function handleDrawStock() {
+  async function handleDrawStock() {
+    if (drawPending.current) return;
+    drawPending.current = true;
     flyDrawToHand(rectIn(stockRef.current), <CardBack pack={view.stockTopPack ?? 'A'} />);
-    submit({ type: 'draw', source: 'stock' });
+    const res = await sendMove(matchId, { type: 'draw', source: 'stock' });
+    if (!res.ok) {
+      drawPending.current = false;
+      setToast(res.reason ?? 'illegal move');
+    }
   }
 
   async function handleTakeDiscard() {
+    if (drawPending.current) return;
+    drawPending.current = true;
     const top = view.discard[view.discard.length - 1];
     if (top) flyDrawToHand(rectIn(discardRef.current), <CardFace card={top} />);
-    const res = await playAction(matchId, { type: 'draw', source: 'discard' });
+    const res = await sendMove(matchId, { type: 'draw', source: 'discard' });
     if (res.ok) {
       if (top) setObligationId(top.id);
     } else {
+      drawPending.current = false;
       setObligationId(null);
       setToast(res.reason ?? 'illegal move');
     }
@@ -599,17 +615,17 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
 
   // Put the just-taken discard back and draw from stock instead.
   async function handleReturnDiscard() {
-    const res = await playAction(matchId, { type: 'returnDiscard' });
+    const res = await sendMove(matchId, { type: 'returnDiscard' });
     if (!res.ok) { setToast(res.reason ?? 'illegal move'); return; }
     setObligationId(null);
     setSelected([]);
     flyDrawToHand(rectIn(stockRef.current), <CardBack pack={view.stockTopPack ?? 'A'} />);
-    await playAction(matchId, { type: 'draw', source: 'stock' });
+    await sendMove(matchId, { type: 'draw', source: 'stock' });
   }
 
   // Can't use a joker reclaimed from a meld: put it back and take the natural(s) back.
   async function handleReturnJoker() {
-    const res = await playAction(matchId, { type: 'returnJoker' });
+    const res = await sendMove(matchId, { type: 'returnJoker' });
     if (!res.ok) { setToast(res.reason ?? 'illegal move'); return; }
     setSelected([]);
   }
@@ -889,20 +905,26 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
                 type="button"
                 className={goBtn}
                 disabled={!canAct || !discardEnabled}
-                onClick={() => {
+                onClick={async () => {
                   const id = selected[0];
-                  if (id) {
-                    const card = handInPlay.find((c) => c.id === id);
-                    const from = rectIn(rootRef.current?.querySelector(`[data-card-id="${id}"]`) ?? null);
-                    const to = rectIn(discardRef.current);
-                    if (card) {
-                      pendingDiscard.current = card;
-                      setFlyHiddenId(id); // hide it in the hand while it flies
-                      startFlight(from, to, <CardFace card={card} />);
-                    }
-                    submit({ type: 'discard', cardId: id });
-                  }
                   setSelected([]);
+                  if (!id) return;
+                  const card = handInPlay.find((c) => c.id === id);
+                  const from = rectIn(rootRef.current?.querySelector(`[data-card-id="${id}"]`) ?? null);
+                  const to = rectIn(discardRef.current);
+                  if (card) {
+                    pendingDiscard.current = card;
+                    setFlyHiddenId(id); // hide it in the hand while it flies
+                    startFlight(from, to, <CardFace card={card} />);
+                  }
+                  const res = await sendMove(matchId, { type: 'discard', cardId: id });
+                  if (!res.ok) {
+                    // It never left: put it back in the hand and the old top back on the pile.
+                    pendingDiscard.current = null;
+                    setDiscardHold(null);
+                    setFlyHiddenId(null);
+                    setToast(res.reason ?? 'illegal move');
+                  }
                 }}
               >
                 Discard

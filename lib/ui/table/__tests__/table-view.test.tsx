@@ -1,13 +1,13 @@
 // lib/ui/table/__tests__/table-view.test.tsx
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 
 vi.mock('../useMatchStream', () => ({ useMatchStream: (_id: string, initial: any) => ({ view: initial, chat: [], connected: true }) }));
 vi.mock('../ChatPanel', () => ({ ChatPanel: () => null })); // avoids pulling in the server action chain
 
-const playAction = vi.fn(async (_id: string, _action: any) => ({ ok: true as const }));
-vi.mock('../../../../app/actions/play', () => ({ playAction: (id: string, action: any) => playAction(id, action) }));
+const sendMove = vi.fn(async (_id: string, _action: any): Promise<{ ok: boolean; reason?: string }> => ({ ok: true }));
+vi.mock('../send-move', () => ({ sendMove: (id: string, action: any) => sendMove(id, action) }));
 
 import { TableView, splitMeldsByWidth } from '../TableView';
 import type { Card } from '../../../kalooki';
@@ -22,12 +22,35 @@ const baseView: any = {
   matchFinished: false, matchWinnerSeat: null,
 };
 
-beforeEach(() => { playAction.mockClear(); (globalThis as any).EventSource = class { close() {} } as any; });
+beforeEach(() => { sendMove.mockClear(); (globalThis as any).EventSource = class { close() {} } as any; });
 
 describe('TableView', () => {
   it('renders your hand, stock/discard, and submits a draw', async () => {
     render(<TableView matchId="m1" initial={baseView} />);    fireEvent.click(screen.getByRole('button', { name: /draw from stock/i }));
-    expect(playAction).toHaveBeenCalledWith('m1', { type: 'draw', source: 'stock' });
+    expect(sendMove).toHaveBeenCalledWith('m1', { type: 'draw', source: 'stock' });
+  });
+  it('a second tap on the stock while the first draw is on its way sends nothing more', async () => {
+    let answer!: (r: { ok: boolean }) => void;
+    sendMove.mockImplementationOnce(() => new Promise((res) => { answer = res; }));
+    render(<TableView matchId="m1" initial={baseView} />);
+    const stock = screen.getByRole('button', { name: /draw from stock/i });
+    fireEvent.click(stock);
+    fireEvent.click(stock);
+    fireEvent.click(stock);
+    expect(sendMove).toHaveBeenCalledTimes(1);
+    await act(async () => answer({ ok: true }));
+  });
+  it('a discard the server refuses comes back into your hand, with the reason', async () => {
+    sendMove.mockResolvedValueOnce({ ok: false, reason: 'Not your turn' });
+    const view = { ...baseView, phase: 'awaitingDiscard' };
+    const { container } = render(<TableView matchId="m1" initial={view} />);
+    const card = container.querySelector('[data-hand] [data-card-id="A-clubs-4"]')!;
+    fireEvent.pointerDown(card, { pointerId: 1, clientX: 0, clientY: 0 });
+    fireEvent.pointerUp(card, { pointerId: 1, clientX: 0, clientY: 0 });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^discard$/i })); });
+    expect(sendMove).toHaveBeenCalledWith('m1', { type: 'discard', cardId: 'A-clubs-4' });
+    expect(await screen.findByText('Not your turn')).toBeInTheDocument();
+    expect(container.querySelector('[data-hand] [data-card-id="A-clubs-4"]')!.className).not.toContain('opacity-0');
   });
   it('is read-only when not your turn', () => {
     render(<TableView matchId="m1" initial={{ ...baseView, currentTurn: 1 }} />);
