@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { DB } from '../db';
+import type { DB, Match } from '../db';
 import {
   getMatch, listPlayers, addPlayer, claimForDeal, deleteMatch, users,
   createMatch, setWantsRematch, claimRematch, closeRematch,
@@ -34,6 +34,8 @@ export async function getRematchView(db: DB, matchId: string): Promise<RematchVi
   return { votes, closedBy, rematchId: match.rematchId };
 }
 
+const isOver = (status: Match['status']) => status === 'finished' || status === 'abandoned';
+
 async function publishView(deps: RuntimeDeps, matchId: string): Promise<RematchView> {
   const view = await getRematchView(deps.db, matchId);
   await deps.pubsub.publish('match:' + matchId, { type: 'rematch', ...view });
@@ -50,7 +52,7 @@ export async function voteRematch(
 ): Promise<RematchResult> {
   const old = await getMatch(deps.db, input.matchId);
   if (!old) return { ok: false, reason: 'No such game' };
-  if (old.status !== 'finished' && old.status !== 'abandoned') return { ok: false, reason: 'This game isn’t over' };
+  if (!isOver(old.status)) return { ok: false, reason: 'This game isn’t over' };
   const players = await listPlayers(deps.db, input.matchId);
   if (!players.some((p) => p.userId === input.userId)) return { ok: false, reason: 'Not a player in this game' };
   if (old.rematchClosedBy) return { ok: false, reason: 'The offer is off: someone has left' };
@@ -87,6 +89,7 @@ export async function leaveRematch(
 ): Promise<RematchResult> {
   const match = await getMatch(deps.db, input.matchId);
   if (!match) return { ok: false, reason: 'No such game' };
+  if (!isOver(match.status)) return { ok: false, reason: 'This game isn’t over' };
   const players = await listPlayers(deps.db, input.matchId);
   if (!players.some((p) => p.userId === input.userId)) return { ok: false, reason: 'Not a player in this game' };
   await closeRematch(deps.db, input.matchId, input.userId);

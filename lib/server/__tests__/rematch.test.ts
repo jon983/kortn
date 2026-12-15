@@ -186,6 +186,16 @@ describe('leaveRematch', () => {
     expect((await getMatch(db as any, matchId))!.rematchClosedBy).toBeNull();
   });
 
+  it('refuses while the game is in play, leaving the offer open', async () => {
+    const { db, d, matchId } = await dealtGame();
+    expect(await leaveRematch(d, { matchId, userId: 'u2' })).toEqual({ ok: false, reason: 'This game isn’t over' });
+    expect((await getMatch(db as any, matchId))!.rematchClosedBy).toBeNull();
+    await setMatchWinner(db as any, matchId, 'u1');
+    const res = await voteRematch(d, { matchId, userId: 'u1' });
+    expect(res.ok && res.rematch.closedBy).toBeNull();
+    expect(res.ok && res.rematch.votes.filter(Boolean)).toHaveLength(1);
+  });
+
   it('refuses someone not seated, and an unknown game', async () => {
     const { db, d, matchId } = await finishedGame();
     await upsertUser(db as any, { id: 'u9', displayName: 'Zed' });
