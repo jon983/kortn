@@ -115,14 +115,20 @@ describe('voteRematch', () => {
     const { db, d, matchId } = await finishedGame();
     await voteRematch(d, { matchId, userId: 'u1' });
     await voteRematch(d, { matchId, userId: 'u2' });
-    const [a, b] = await Promise.all([
-      voteRematch(d, { matchId, userId: 'u3' }),
-      voteRematch(d, { matchId, userId: 'u3' }),
-    ]);
-    expect(a.ok && b.ok).toBe(true);
-    if (!a.ok || !b.ok) return;
-    expect(a.rematch.rematchId).toBeTruthy();
-    expect(a.rematch.rematchId).toBe(b.rematch.rematchId);
+    // Whenever a rematchId is visible, that game must already be dealt: check the
+    // moment each caller gets its answer, before the other caller has finished.
+    const voteAndCheck = async () => {
+      const r = await voteRematch(d, { matchId, userId: 'u3' });
+      const id = r.ok ? r.rematch.rematchId : null;
+      return { r, id, dealt: id ? (await loadGameState(db as any, id)) !== null : false };
+    };
+    const [a, b] = await Promise.all([voteAndCheck(), voteAndCheck()]);
+    expect(a.r.ok && b.r.ok).toBe(true);
+    expect(a.id).toBeTruthy();
+    expect(a.id).toBe(b.id);
+    expect(a.dealt).toBe(true);
+    expect(b.dealt).toBe(true);
+    expect((await getMatch(db as any, matchId))!.rematchId).toBe(a.id);
     expect(await matchCount(db)).toBe(2);
   });
 

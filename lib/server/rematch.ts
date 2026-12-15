@@ -64,7 +64,8 @@ export async function voteRematch(
     return { ok: true, rematch: await publishView(deps, input.matchId) };
   }
 
-  // Everyone said yes. Build the new table, then race to link it: only one caller wins.
+  // Everyone said yes. Build and deal the new table, then race to link it: only one caller
+  // wins. Dealing before linking means a visible rematchId always points at a dealt game.
   const fresh = await createMatch(deps.db, {
     createdBy: old.createdBy,
     seats: now.length,
@@ -73,12 +74,12 @@ export async function voteRematch(
   });
   for (const p of now) await addPlayer(deps.db, { matchId: fresh.id, userId: p.userId, seatIndex: p.seatIndex });
   await claimForDeal(deps.db, fresh.id);
+  await dealIn(deps, fresh.id, now.length);
   if (!(await claimRematch(deps.db, input.matchId, fresh.id))) {
-    // Someone else dealt the rematch first (or a player left): drop ours.
+    // Someone else's rematch was linked first (or a player left): drop ours (its state cascades).
     await deleteMatch(deps.db, fresh.id);
     return { ok: true, rematch: await getRematchView(deps.db, input.matchId) };
   }
-  await dealIn(deps, fresh.id, now.length);
   return { ok: true, rematch: await publishView(deps, input.matchId) };
 }
 
