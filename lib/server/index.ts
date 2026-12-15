@@ -9,3 +9,4 @@ export * from './prod-deps';
 export * from './view';
 export * from './daily';
 export * from './call';
+export * from './rematch';

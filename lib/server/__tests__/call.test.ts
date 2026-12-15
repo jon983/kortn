@@ -60,6 +60,16 @@ describe('getCallCredentials', () => {
     expect(res.ok).toBe(true);
   });
 
+  it('a rematch uses the stored room', async () => {
+    const { db, matchId } = await setup('active');
+    await (db as any).update(matches).set({ callRoom: 'kortn-abc' }).where(eq(matches.id, matchId));
+    const daily = fakeDaily();
+    const res = await getCallCredentials({ db: db as any, daily }, { matchId, userId: 'u1', displayName: 'A' });
+    expect(res).toEqual({ ok: true, url: 'https://x.daily.co/kortn-abc', token: 'TOK' });
+    expect(daily.getOrCreateRoom).toHaveBeenCalledWith('kortn-abc');
+    expect(daily.tokens[0]).toMatchObject({ roomName: 'kortn-abc' });
+  });
+
   it('refuses someone not seated, even after the game', async () => {
     const { db, matchId } = await setup('finished');
     const res = await getCallCredentials({ db: db as any, daily: fakeDaily() }, { matchId, userId: 'u3', displayName: 'X' });

@@ -5,9 +5,9 @@ import {
   loadGameState, saveGameState, OptimisticLockError,
   createMatch as createMatchRow,
 } from '../db';
-import { startMatch as engineStartMatch, shuffle } from '../kalooki';
+import { startMatch as engineStartMatch, shuffle, type MatchState } from '../kalooki';
 
-function makeJoinCode(rng: () => number): string {
+export function makeJoinCode(rng: () => number): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
   for (let i = 0; i < 4; i++) code += alphabet[Math.floor(rng() * alphabet.length)];
@@ -75,14 +75,24 @@ export async function startGame(
     return { ok: false, reason: 'Seats not filled' };
   }
 
-  for (const p of players) await updatePlayer(deps.db, input.matchId, p.seatIndex, { bitsPaid: 4 });
-  await reseatPlayers(deps, input.matchId, players);
+  await dealIn(deps, input.matchId, match.seats);
+  return { ok: true };
+}
+
+/**
+ * Deal a claimed table (status already 'active'): take each player's 4-bit buy-in,
+ * shuffle the seats, deal the first hand and push it to the table.
+ */
+export async function dealIn(deps: RuntimeDeps, matchId: string, seats: number): Promise<MatchState> {
+  const players = await listPlayers(deps.db, matchId);
+  for (const p of players) await updatePlayer(deps.db, matchId, p.seatIndex, { bitsPaid: 4 });
+  await reseatPlayers(deps, matchId, players);
 
   const seed = Math.floor(deps.rng() * 2_147_483_647);
-  const state = engineStartMatch({ seats: match.seats, seed });
-  await initGameState(deps.db, input.matchId, state);
-  await deps.pubsub.publish('match:' + input.matchId, state);
-  return { ok: true };
+  const state = engineStartMatch({ seats, seed });
+  await initGameState(deps.db, matchId, state);
+  await deps.pubsub.publish('match:' + matchId, state);
+  return state;
 }
 
 /**

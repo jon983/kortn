@@ -75,3 +75,9 @@ export async function removePlayer(db: DB, matchId: string, userId: string): Pro
     .returning();
   return rows.length > 0;
 }
+
+/** Record a player's yes to Play Again (can't be taken back). */
+export async function setWantsRematch(db: DB, matchId: string, userId: string): Promise<void> {
+  await db.update(matchPlayers).set({ wantsRematch: true })
+    .where(and(eq(matchPlayers.matchId, matchId), eq(matchPlayers.userId, userId)));
+}
