@@ -260,5 +260,6 @@ Run `npm run dev`, play a 2-player game to the end in two browser profiles (or e
 
 ## After the tasks
 
-- Apply `drizzle/0002_play_again.sql` to production before (or with) the deploy, the same way the earlier migrations were applied. Preview branches get it from their Neon branch.
-- Set `ADMIN_USER_IDS` on Vercel (Production and Preview) to your Clerk user ID. Until it's set, nobody can abandon a game.
+- Apply `drizzle/0002_play_again.sql` to production **before** the deploy, the same way the earlier migrations were applied. Not "with": the new code selects the new columns, so until they exist every match query fails (500s). The migration is additive (new nullable / defaulted columns only), so the old code keeps working once it's applied.
+- Previews: a PR's Neon branch is a copy of production as it was when the branch was cut. Unless production already had the migration then, apply it to the PR's Neon branch too, or the preview 500s the same way.
+- Set `ADMIN_USER_IDS` on Vercel in both Production and Preview to your Clerk user ID. Until it's set, nobody can abandon a game.

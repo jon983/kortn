@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useMatchStream } from '../table/useMatchStream';
+import { useMatchStream, mergeRematch } from '../table/useMatchStream';
 import type { RematchView } from '../../server';
 
 /** Just enough EventSource to hand the hook messages. */
@@ -54,5 +54,27 @@ describe('useMatchStream: rematch', () => {
     await act(async () => { last().onopen?.(); await Promise.resolve(); });
     expect(fetchRematch).toHaveBeenCalledTimes(2);
     expect(result.current.rematch).toEqual({ votes: [true, true], closedBy: null, rematchId: 'next' });
+  });
+});
+
+describe('mergeRematch', () => {
+  const later: RematchView = { votes: [true, false, true], closedBy: 'Sol', rematchId: 'next' };
+
+  it('an older snapshot can’t take back a vote, a leave or the new game', () => {
+    const older: RematchView = { votes: [false, false, false], closedBy: null, rematchId: null };
+    expect(mergeRematch(later, older)).toEqual(later);
+  });
+
+  it('an older, shorter snapshot keeps the votes it doesn’t cover', () => {
+    expect(mergeRematch(later, { votes: [], closedBy: null, rematchId: null }).votes).toEqual([true, false, true]);
+  });
+
+  it('a newer snapshot adds votes, the leaver and the new game', () => {
+    const before: RematchView = { votes: [true, false, false], closedBy: null, rematchId: null };
+    expect(mergeRematch(before, { votes: [true, true, false], closedBy: null, rematchId: null }))
+      .toEqual({ votes: [true, true, false], closedBy: null, rematchId: null });
+    expect(mergeRematch(before, { votes: [true, false, false], closedBy: 'Sol', rematchId: null }).closedBy).toBe('Sol');
+    expect(mergeRematch(before, { votes: [true, true, true], closedBy: null, rematchId: 'next' }))
+      .toEqual({ votes: [true, true, true], closedBy: null, rematchId: 'next' });
   });
 });
