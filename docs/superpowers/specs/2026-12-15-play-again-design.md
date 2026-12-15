@@ -38,6 +38,7 @@ Separately, any player can abandon a game in play. Nothing bad has happened, but
 - The server gives out call passes for finished and ended-early games too, to seated players only, so someone who drops or refreshes can rejoin.
 - Ending a game no longer clears the device's "rejoin automatically next time" setting. Only pressing Leave does (as today).
 - The results panel is unchanged. It still covers the seat videos, but the call keeps playing everyone's audio.
+- The call buttons in the header must stay usable while the results are showing, so people can mute or hang up.
 
 ### Play Again
 - Shown on the results of finished and ended-early games, to seated players.
