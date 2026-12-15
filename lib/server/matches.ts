@@ -92,12 +92,11 @@ export async function startGame(
  */
 export async function endMatch(
   deps: RuntimeDeps,
-  input: { matchId: string; userId: string },
+  input: { matchId: string; userId: string; isAdmin: boolean },
 ): Promise<SubmitResult> {
   const match = await getMatch(deps.db, input.matchId);
   if (!match) return { ok: false, reason: 'No such match' };
-  const players = await listPlayers(deps.db, input.matchId);
-  if (!players.some((p) => p.userId === input.userId)) return { ok: false, reason: 'Not a player in this match' };
+  if (!input.isAdmin) return { ok: false, reason: 'Only an admin can end a game' };
   if (match.status !== 'lobby' && match.status !== 'active') return { ok: false, reason: 'This game is already over' };
 
   if (match.status === 'lobby') {
