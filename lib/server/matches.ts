@@ -96,7 +96,7 @@ export async function dealIn(deps: RuntimeDeps, matchId: string, seats: number):
 }
 
 /**
- * End a game early (people walked away). Any seated player may do it. The match
+ * End a game early (people walked away). Only an admin may do it. The match
  * is marked abandoned: no winner, no pot paid out, and it doesn't count as a
  * game played — only the bits already paid hand-by-hand stand.
  */

@@ -14,6 +14,9 @@ export default async function TablePage({ params }: { params: Promise<{ id: stri
   if (match.status === 'lobby') redirect('/');
   const initial = await loadClientView(db, id, userId);
   if (!initial) redirect('/');
+  // Already played again: go straight to the new table, before this one renders or joins
+  // the call. (A rematch dealt while the table is open is followed on the client.)
+  if (match.rematchId) redirect(`/match/${match.rematchId}/table`);
   const chatRows = await listRecentChatMessages(db, id);
   const initialChat = chatRows.map((m) => ({
     id: m.id,
