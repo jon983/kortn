@@ -7,7 +7,6 @@ Separately, any player can abandon a game in play. Nothing bad has happened, but
 
 ## Goals
 - The call stays connected when a game ends (finished or ended early), until each player hangs up or leaves the table page.
-- The results let people see each other: the seat videos stay visible.
 - **Play Again** on the results. When every player says yes, everyone goes straight into a new game with the same players.
 - Only admins can abandon a game.
 
@@ -15,6 +14,7 @@ Separately, any player can abandon a game in play. Nothing bad has happened, but
 - Keeping the call going back into the kitchen. Leaving the table page hangs up, as it does today.
 - Rematches with fewer players. Everyone says yes, or there's no rematch.
 - A seamless call into the new game. A short drop and automatic rejoin, like a page refresh, is fine.
+- Seeing each other on the results. The results panel stays as it is and covers the seat videos; hearing each other is enough.
 
 ## Anti-goals
 - Anyone left waiting on a Play Again offer that's already dead.
@@ -37,7 +37,7 @@ Separately, any player can abandon a game in play. Nothing bad has happened, but
 - The table no longer turns the call off when the game ends. Call buttons (join, mute, camera, leave) stay in the header on the results.
 - The server gives out call passes for finished and ended-early games too, to seated players only, so someone who drops or refreshes can rejoin.
 - Ending a game no longer clears the device's "rejoin automatically next time" setting. Only pressing Leave does (as today).
-- The results panel shrinks to sit in the middle of the table without a full-screen dimmer, so the seat videos around it stay visible. *(Builder's call: exact size and position, phone and desktop.)*
+- The results panel is unchanged. It still covers the seat videos, but the call keeps playing everyone's audio.
 
 ### Play Again
 - Shown on the results of finished and ended-early games, to seated players.
