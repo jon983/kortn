@@ -4,9 +4,13 @@ import { users, matches, matchPlayers, gameStates } from '../schema';
 import { aggregateHands, type HandAggregate } from '../../stats/hands';
 import { loadMatchHands } from './leaderboards';
 
+/** Shown for a player whose account has no name and who has none stored. */
+export const PLACEHOLDER_NAME = 'Player';
+
 export interface UpsertUserInput {
   id: string;
-  displayName: string;
+  /** The account's name; null when it has none, which keeps the stored name. */
+  displayName: string | null;
   avatarUrl?: string | null;
 }
 
@@ -83,17 +87,26 @@ export async function getUserStats(db: DB, userId: string, hands?: HandAggregate
   };
 }
 
-export async function upsertUser(db: DB, input: UpsertUserInput): Promise<void> {
-  await db
+/** Returns the name now stored for the user. */
+export async function upsertUser(db: DB, input: UpsertUserInput): Promise<string> {
+  const [row] = await db
     .insert(users)
-    .values({ id: input.id, displayName: input.displayName, avatarUrl: input.avatarUrl ?? null })
+    .values({ id: input.id, displayName: input.displayName ?? PLACEHOLDER_NAME, avatarUrl: input.avatarUrl ?? null })
     .onConflictDoUpdate({
       target: users.id,
       set: {
-        displayName: input.displayName,
+        // An account with no name keeps the name we have (one set by hand, say).
+        ...(input.displayName !== null ? { displayName: input.displayName } : {}),
         // Only touch the avatar when the caller knows it (create/join pass just a name).
         ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
         updatedAt: sql`now()`,
       },
-    });
+    })
+    .returning();
+  return row.displayName;
+}
+
+export async function getUserName(db: DB, userId: string): Promise<string | null> {
+  const [row] = await db.select({ displayName: users.displayName }).from(users).where(eq(users.id, userId));
+  return row?.displayName ?? null;
 }

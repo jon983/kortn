@@ -32,7 +32,7 @@ describe('meld / opening gate', () => {
   it('opens with 40+ across multiple melds in one turn', () => {
     const setK = [nat(13, 'clubs'), nat(13, 'hearts'), nat(13, 'spades')]; // 30
     const run = [nat(4, 'diamonds'), nat(5, 'diamonds'), nat(6, 'diamonds')]; // 15 => 45 total
-    const hand = [...setK, ...run];
+    const hand = [...setK, ...run, nat(2, 'spades')];
     const m = fixture(hand);
     const r = applyAction(m, 0, {
       type: 'meld',
@@ -45,13 +45,13 @@ describe('meld / opening gate', () => {
     if (r.ok) {
       expect(r.match.round.players[0].hasOpened).toBe(true);
       expect(r.match.round.melds).toHaveLength(2);
-      expect(r.match.round.players[0].hand).toHaveLength(0);
+      expect(r.match.round.players[0].hand.map((c) => c.id)).toEqual(['A-spades-2']);
     }
   });
   it('lays a run down in sequence, however the cards were picked', () => {
     const setK = [nat(13, 'clubs'), nat(13, 'hearts'), nat(13, 'spades')]; // 30
     const run = [nat(6, 'diamonds'), nat(4, 'diamonds'), nat(5, 'diamonds')]; // 15
-    const m = fixture([...setK, ...run]);
+    const m = fixture([...setK, ...run, nat(2, 'spades')]);
     const r = applyAction(m, 0, {
       type: 'meld',
       groups: [

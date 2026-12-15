@@ -24,6 +24,23 @@ describe('upsertUser', () => {
   });
 });
 
+describe('upsertUser without an account name', () => {
+  it('keeps a stored name (set by hand) when the account has none, and returns it', async () => {
+    const { db, client } = await makeTestDb();
+    close = () => client.close();
+    // First visit, no name on the account: a placeholder.
+    expect(await upsertUser(db as any, { id: 'u1', displayName: null })).toBe('Player');
+    // Name fixed in the database by hand…
+    await db.update(users).set({ displayName: 'Caroline' }).where(eq(users.id, 'u1'));
+    // …survives the next visit.
+    expect(await upsertUser(db as any, { id: 'u1', displayName: null, avatarUrl: null })).toBe('Caroline');
+    const [u] = await db.select().from(users).where(eq(users.id, 'u1'));
+    expect(u.displayName).toBe('Caroline');
+    // A real account name still wins.
+    expect(await upsertUser(db as any, { id: 'u1', displayName: 'Caz' })).toBe('Caz');
+  });
+});
+
 describe('incrementUserStats', () => {
   it('keeps a stored avatar when re-upserted without one (create/join only know the name)', async () => {
     const { db, client } = await makeTestDb();

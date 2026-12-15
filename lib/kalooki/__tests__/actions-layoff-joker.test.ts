@@ -7,9 +7,12 @@ const nat = (rank: number, suit: string, pack = 'A'): Card =>
   ({ id: `${pack}-${suit}-${rank}`, kind: 'natural', rank: rank as any, suit: suit as any, pack: pack as any });
 const joker = (pack = 'A'): Card => ({ id: `${pack}-joker`, kind: 'joker', pack: pack as any });
 
+// Every hand keeps a spare card, so a lay-off never leaves nothing to discard.
+const SPARE = nat(13, 'spades', 'B');
+
 function fixture(meld: { kind: 'run' | 'set'; cards: Card[] }, hand: Card[]): MatchState {
   const round = {
-    players: [{ seat: 0, hand, hasOpened: true }, { seat: 1, hand: [], hasOpened: true }],
+    players: [{ seat: 0, hand: [...hand, SPARE], hasOpened: true }, { seat: 1, hand: [], hasOpened: true }],
     melds: [{ id: 'm1-0', ownerSeat: 1, ...meld }],
     stock: [nat(2, 'clubs')], discard: [nat(3, 'clubs')], turn: 0, dealerSeat: 1,
     phase: 'awaitingDiscard' as const, drawObligation: null, addedToOpponentThisTurn: false,
@@ -69,7 +72,7 @@ describe('layoff → joker retrieval', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.match.round.melds[0].cards.some((c) => c.kind === 'joker')).toBe(true);
-    expect(r.match.round.players[0].hand).toHaveLength(0);
+    expect(r.match.round.players[0].hand.map((c) => c.id)).toEqual([SPARE.id]);
     expect(r.match.round.jokerObligation ?? []).toEqual([]); // a plain lay-off, no obligation
   });
 
@@ -112,7 +115,7 @@ describe('layoff → joker retrieval', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.match.round.melds[0].cards.map((c) => c.id)).toEqual(['A-joker', 'B-hearts-4', 'B-hearts-5', 'A-hearts-6']);
-    expect(r.match.round.players[0].hand.map((c) => c.id)).toEqual(['A-hearts-2']);
+    expect(r.match.round.players[0].hand.map((c) => c.id)).toEqual(['A-hearts-2', SPARE.id]);
     expect(r.match.round.jokerObligation ?? []).toEqual([]);
     // ...and the 2h still goes on the low end, below the joker.
     const r2 = applyAction(r.match, 0, { type: 'layoff', cardIds: ['A-hearts-2'], meldId: 'm1-0' }, () => 0.5);
@@ -141,6 +144,6 @@ describe('layoff → joker retrieval', () => {
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(back.match.round.melds[0].cards.map((c) => c.id)).toEqual(['A-joker', 'B-hearts-4', 'B-hearts-5', 'A-hearts-6']);
-    expect(back.match.round.players[0].hand.map((c) => c.id).sort()).toEqual(['A-clubs-9', 'A-hearts-3']);
+    expect(back.match.round.players[0].hand.map((c) => c.id).sort()).toEqual(['A-clubs-9', 'A-hearts-3', SPARE.id]);
   });
 });
