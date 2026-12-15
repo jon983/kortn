@@ -3,7 +3,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
-vi.mock('../useMatchStream', () => ({ useMatchStream: (_id: string, initial: any) => ({ view: initial, chat: [], connected: true }) }));
+vi.mock('../useMatchStream', () => ({
+  useMatchStream: (_id: string, initial: any) => ({
+    view: initial, chat: [], connected: true, rematch: { votes: [], closedBy: null, rematchId: null }, applyRematch: () => {},
+  }),
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
 vi.mock('../ChatPanel', () => ({ ChatPanel: () => null })); // avoids pulling in the server action chain
 
 const playAction = vi.fn(async (_id: string, _action: any) => ({ ok: true as const }));

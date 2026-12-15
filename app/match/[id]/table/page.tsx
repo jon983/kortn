@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { db, getMatch } from '../../../../lib/db';
-import { loadClientView } from '../../../../lib/server';
+import { loadClientView, getRematchView } from '../../../../lib/server';
 import { listRecentChatMessages } from '../../../../lib/db';
 import { TableView } from '../../../../lib/ui/table/TableView';
 
@@ -21,5 +21,6 @@ export default async function TablePage({ params }: { params: Promise<{ id: stri
     body: m.body,
     at: (m.createdAt instanceof Date ? m.createdAt : new Date(m.createdAt)).toISOString(),
   }));
-  return <TableView matchId={id} initial={initial} initialChat={initialChat} />;
+  const initialRematch = await getRematchView(db, id);
+  return <TableView matchId={id} initial={initial} initialChat={initialChat} initialRematch={initialRematch} />;
 }

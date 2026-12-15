@@ -12,6 +12,7 @@ const view: any = { roundWinnerSeat: 0, goOutType: 'kalooki', pot: 18, seat: 1, 
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
+const summary = { rematch: { votes: [], closedBy: null, rematchId: null }, onPlayAgain: () => {}, onLeave: () => {} };
 const printed = () => act(() => { vi.advanceTimersByTime(2000); });
 
 describe('overlays', () => {
@@ -63,7 +64,7 @@ describe('overlays', () => {
     expect(screen.getByText('This is your last buy-in.')).toBeInTheDocument();
   });
   it('MatchSummary hangs a sign naming the winner', () => {
-    const { container } = render(<MatchSummary view={{ ...view, matchFinished: true }} />);
+    const { container } = render(<MatchSummary view={{ ...view, matchFinished: true }} {...summary} />);
     expect(screen.getByRole('heading', { name: 'Ruth takes the pot' })).toBeInTheDocument();
     expect(container.querySelector('.deli-swing-in')).not.toBeNull();
   });
@@ -73,13 +74,13 @@ describe('overlays', () => {
     expect(container.querySelector('[data-ticket]')).not.toBeNull();
   });
   it('MatchSummary itemises the pot payout per seat', () => {
-    render(<MatchSummary view={{ ...view, payout: [4, -4] }} />);
+    render(<MatchSummary view={{ ...view, payout: [4, -4] }} {...summary} />);
     const list = screen.getByRole('list', { name: /pot payout/i });
     expect(list).toHaveTextContent('Ruth: +4 bits');
     expect(list).toHaveTextContent('Sol: -4 bits');
   });
   it('MatchSummary for an abandoned game says there is no winner', () => {
-    render(<MatchSummary view={{ ...view, matchAbandoned: true, matchWinnerSeat: null }} />);
+    render(<MatchSummary view={{ ...view, matchAbandoned: true, matchWinnerSeat: null }} {...summary} />);
     expect(screen.getByText(/game ended/i)).toBeInTheDocument();
     expect(screen.queryByText(/takes the pot/i)).toBeNull();
   });
@@ -93,7 +94,7 @@ describe('overlays', () => {
     expect(screen.getAllByText('+2')[0].className).toContain('text-deli-green');
     expect(screen.getAllByText('-2')[0].className).toContain('text-deli-red');
     unmount();
-    render(<MatchSummary view={{ ...view, payout: [4, -4] }} />);
+    render(<MatchSummary view={{ ...view, payout: [4, -4] }} {...summary} />);
     expect(screen.getByText('+4').className).toContain('text-deli-green');
     expect(screen.getByText('-4').className).toContain('text-deli-red');
   });

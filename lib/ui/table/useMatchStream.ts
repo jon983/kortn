@@ -1,6 +1,6 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import type { ClientView } from '../../server';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ClientView, RematchView } from '../../server';
 
 export interface ChatLine {
   id: string;
@@ -12,6 +12,26 @@ export interface ChatLine {
 export interface MatchStreamOptions {
   /** Fetch the current table from the server — used to re-sync after a gap. */
   fetchView?: () => Promise<ClientView | null>;
+  /** Play again votes as the page loaded them. */
+  initialRematch?: RematchView;
+  /** Fetch the current Play again votes — used alongside fetchView to re-sync after a gap. */
+  fetchRematch?: () => Promise<RematchView | null>;
+}
+
+const NO_REMATCH: RematchView = { votes: [], closedBy: null, rematchId: null };
+
+/**
+ * Votes, the leaver and the new game only ever get set, never cleared, so keep the
+ * furthest-along of two snapshots: a late, older one (a slow action reply or resync)
+ * can't take back a vote or a leave the stream already showed.
+ */
+export function mergeRematch(a: RematchView, b: RematchView): RematchView {
+  const n = Math.max(a.votes.length, b.votes.length);
+  return {
+    votes: Array.from({ length: n }, (_, i) => Boolean(a.votes[i] || b.votes[i])),
+    closedBy: b.closedBy ?? a.closedBy,
+    rematchId: b.rematchId ?? a.rematchId,
+  };
 }
 
 const CLOSED = 2; // EventSource.CLOSED (avoid touching the global in SSR)
@@ -30,12 +50,21 @@ export function useMatchStream(
   initial: ClientView,
   initialChat: ChatLine[] = [],
   opts: MatchStreamOptions = {},
-): { view: ClientView; chat: ChatLine[]; connected: boolean } {
+): {
+  view: ClientView; chat: ChatLine[]; connected: boolean;
+  rematch: RematchView;
+  /** Fold in a Play again snapshot from elsewhere (an action's reply). */
+  applyRematch: (r: RematchView) => void;
+} {
   const [view, setView] = useState<ClientView>(initial);
   const [chat, setChat] = useState<ChatLine[]>(initialChat);
   const [connected, setConnected] = useState(true);
+  const [rematch, setRematch] = useState<RematchView>(opts.initialRematch ?? NO_REMATCH);
+  const applyRematch = useCallback((r: RematchView) => setRematch((cur) => mergeRematch(cur, r)), []);
   const fetchViewRef = useRef(opts.fetchView);
   fetchViewRef.current = opts.fetchView;
+  const fetchRematchRef = useRef(opts.fetchRematch);
+  fetchRematchRef.current = opts.fetchRematch;
 
   useEffect(() => {
     let disposed = false;
@@ -44,12 +73,21 @@ export function useMatchStream(
     let attempt = 0;
 
     const resync = async () => {
+      // Offline / transient failures are fine: the stream or the next resync will catch up.
       const fetchView = fetchViewRef.current;
-      if (!fetchView) return;
-      try {
-        const fresh = await fetchView();
-        if (!disposed && fresh) setView(fresh);
-      } catch { /* offline / transient — the stream or next resync will catch up */ }
+      if (fetchView) {
+        try {
+          const fresh = await fetchView();
+          if (!disposed && fresh) setView(fresh);
+        } catch { /* see above */ }
+      }
+      const fetchRematch = fetchRematchRef.current;
+      if (fetchRematch) {
+        try {
+          const fresh = await fetchRematch();
+          if (!disposed && fresh) applyRematch(fresh);
+        } catch { /* see above */ }
+      }
     };
 
     const open = () => {
@@ -72,6 +110,12 @@ export function useMatchStream(
         if (rec.type === 'chat') {
           const line: ChatLine = { id: String(rec.id), seat: Number(rec.seat), body: String(rec.body), at: String(rec.at) };
           setChat((c) => (c.some((m) => m.id === line.id) ? c : [...c, line]));
+        } else if (rec.type === 'rematch') {
+          applyRematch({
+            votes: Array.isArray(rec.votes) ? rec.votes.map(Boolean) : [],
+            closedBy: typeof rec.closedBy === 'string' ? rec.closedBy : null,
+            rematchId: typeof rec.rematchId === 'string' ? rec.rematchId : null,
+          });
         } else if ('you' in rec) {
           setConnected(true);
           setView(data as ClientView);
@@ -113,7 +157,7 @@ export function useMatchStream(
       window.removeEventListener('online', onWake);
       window.removeEventListener('pageshow', onWake);
     };
-  }, [matchId]);
+  }, [matchId, applyRematch]);
 
-  return { view, chat, connected };
+  return { view, chat, connected, rematch, applyRematch };
 }
