@@ -16,7 +16,7 @@ function makeJoinCode(rng: () => number): string {
 
 export async function createLobby(
   deps: RuntimeDeps,
-  input: { userId: string; displayName: string; seats: number },
+  input: { userId: string; displayName: string | null; seats: number },
 ): Promise<{ matchId: string; joinCode: string }> {
   if (!Number.isInteger(input.seats) || input.seats < 2 || input.seats > 5) {
     throw new Error('Seats must be between 2 and 5');
@@ -30,7 +30,7 @@ export async function createLobby(
 
 export async function joinLobby(
   deps: RuntimeDeps,
-  input: { userId: string; displayName: string; joinCode: string },
+  input: { userId: string; displayName: string | null; joinCode: string },
 ): Promise<{ matchId: string; seatIndex: number }> {
   await upsertUser(deps.db, { id: input.userId, displayName: input.displayName });
   const match = await getMatchByJoinCode(deps.db, input.joinCode);

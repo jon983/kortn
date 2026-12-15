@@ -3,10 +3,10 @@ import { auth, currentUser } from '@clerk/nextjs/server';
 import { revalidatePath } from 'next/cache';
 import { getProdDeps, createLobby, joinLobby, endMatch, leaveLobby } from '../../lib/server';
 import { db, getMatch, deleteMatch } from '../../lib/db';
+import { accountName } from '../../lib/account-name';
 
-async function displayName(): Promise<string> {
-  const u = await currentUser();
-  return u?.username ?? u?.firstName ?? 'Player';
+async function displayName(): Promise<string | null> {
+  return accountName(await currentUser());
 }
 
 export async function createTableAction(formData: FormData): Promise<{ matchId: string; joinCode: string }> {

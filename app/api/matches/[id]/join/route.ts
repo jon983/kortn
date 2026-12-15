@@ -1,5 +1,6 @@
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
+import { accountName } from '../../../../../lib/account-name';
 import { getProdDeps } from '../../../../../lib/server/prod-deps';
 import { joinLobby } from '../../../../../lib/server';
 
@@ -7,7 +8,7 @@ export async function POST(req: Request) {
   const { userId } = await auth();
   if (!userId) return NextResponse.json({ ok: false, reason: 'unauthorized' }, { status: 401 });
   const user = await currentUser();
-  const displayName = user?.username ?? user?.firstName ?? 'Player';
+  const displayName = accountName(user);
   const { joinCode } = await req.json();
   let res;
   try {

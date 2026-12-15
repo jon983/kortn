@@ -1,4 +1,5 @@
 import { auth, currentUser } from '@clerk/nextjs/server';
+import { accountName } from '../lib/account-name';
 import { HomeView } from './HomeView';
 import { FrontPage } from './FrontPage';
 import { playOrderFrom } from '../lib/ui/table-geometry';
@@ -15,8 +16,7 @@ export default async function Home() {
   // Keep our copy of name + picture in step with the account, so other players
   // see your avatar at the table. (No uploaded picture → initials.)
   const me = await currentUser();
-  const myName = me?.username ?? me?.firstName ?? 'Player';
-  await upsertUser(db, { id: userId, displayName: myName, avatarUrl: me?.hasImage ? me.imageUrl : null });
+  const myName = await upsertUser(db, { id: userId, displayName: accountName(me), avatarUrl: me?.hasImage ? me.imageUrl : null });
 
   const [matches, hands] = await Promise.all([listMatchesForUser(db, userId), getHandAggregates(db)]);
   // One pass over every hand feeds both the leaderboards and your own record.
