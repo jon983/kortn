@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useMatchStream } from '../table/useMatchStream';
+import type { RematchView } from '../../server';
 
 /** Just enough EventSource to hand the hook messages. */
 class FakeES {
@@ -39,5 +40,19 @@ describe('useMatchStream: rematch', () => {
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await Promise.resolve(); });
     expect(fetchRematch).toHaveBeenCalled();
     expect(result.current.rematch).toEqual(fresh);
+  });
+
+  it('re-fetches the rematch each time the stream opens, so nothing published in a gap is lost', async () => {
+    const fetchRematch = vi.fn(async (): Promise<RematchView> => ({ votes: [true, false], closedBy: null, rematchId: null }));
+    const { result } = renderHook(() => useMatchStream('m1', initial, [], { initialRematch, fetchRematch }));
+    // First open: covers votes cast between the page load and the subscribe.
+    await act(async () => { last().onopen?.(); await Promise.resolve(); });
+    expect(fetchRematch).toHaveBeenCalledTimes(1);
+    expect(result.current.rematch.votes).toEqual([true, false]);
+    // The browser's own reconnect after the server ended the stream: the last vote landed in the gap.
+    fetchRematch.mockResolvedValueOnce({ votes: [true, true], closedBy: null, rematchId: 'next' });
+    await act(async () => { last().onopen?.(); await Promise.resolve(); });
+    expect(fetchRematch).toHaveBeenCalledTimes(2);
+    expect(result.current.rematch).toEqual({ votes: [true, true], closedBy: null, rematchId: 'next' });
   });
 });

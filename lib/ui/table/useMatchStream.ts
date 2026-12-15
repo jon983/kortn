@@ -72,8 +72,16 @@ export function useMatchStream(
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
 
+    // Offline / transient failures are fine: the stream or the next resync will catch up.
+    const resyncRematch = async () => {
+      const fetchRematch = fetchRematchRef.current;
+      if (!fetchRematch) return;
+      try {
+        const fresh = await fetchRematch();
+        if (!disposed && fresh) applyRematch(fresh);
+      } catch { /* see above */ }
+    };
     const resync = async () => {
-      // Offline / transient failures are fine: the stream or the next resync will catch up.
       const fetchView = fetchViewRef.current;
       if (fetchView) {
         try {
@@ -81,13 +89,7 @@ export function useMatchStream(
           if (!disposed && fresh) setView(fresh);
         } catch { /* see above */ }
       }
-      const fetchRematch = fetchRematchRef.current;
-      if (fetchRematch) {
-        try {
-          const fresh = await fetchRematch();
-          if (!disposed && fresh) applyRematch(fresh);
-        } catch { /* see above */ }
-      }
+      await resyncRematch();
     };
 
     const open = () => {
@@ -96,6 +98,10 @@ export function useMatchStream(
       es.onopen = () => {
         attempt = 0;
         setConnected(true);
+        // Every open, the browser's own reconnects included: the stream's catch-up sends the
+        // table but not the Play again votes, so fetch those, or one lost in the gap (or
+        // between the page load and the first subscribe) could strand this player.
+        void resyncRematch();
       };
       es.onerror = () => {
         setConnected(false);
