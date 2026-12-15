@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { makeTestDb } from '../../db/__tests__/helpers';
 import { InMemoryPubSub } from '../pubsub';
@@ -129,6 +129,58 @@ describe('voteRematch', () => {
     expect(a.dealt).toBe(true);
     expect(b.dealt).toBe(true);
     expect((await getMatch(db as any, matchId))!.rematchId).toBe(a.id);
+    expect(await matchCount(db)).toBe(2);
+  });
+
+  it('a failure while dealing leaves no ghost game, and a later vote deals exactly one', async () => {
+    const { db, d, pubsub, matchId } = await finishedGame();
+    await voteRematch(d, { matchId, userId: 'u1' });
+    await voteRematch(d, { matchId, userId: 'u2' });
+    // Publishing to any game but the old one fails: the new game's deal can't be pushed.
+    const broken = {
+      ...d,
+      pubsub: {
+        publish: async (channel: string, msg: unknown) => {
+          if (channel !== 'match:' + matchId) throw new Error('pubsub down');
+          await pubsub.publish(channel, msg);
+        },
+        subscribe: pubsub.subscribe.bind(pubsub),
+      },
+    };
+    await expect(voteRematch(broken, { matchId, userId: 'u3' })).rejects.toThrow('pubsub down');
+    expect(await matchCount(db)).toBe(1);
+    expect((await getMatch(db as any, matchId))!.rematchId).toBeNull();
+    const seat = (await resolveSeat(db as any, matchId, 'u3'))!;
+    expect((await getRematchView(db as any, matchId)).votes[seat]).toBe(true);
+
+    const res = await voteRematch(d, { matchId, userId: 'u3' });
+    expect(res.ok && res.rematch.rematchId).toBeTruthy();
+    expect(await matchCount(db)).toBe(2);
+  });
+
+  it('a failure pushing the votes after the deal still reports the new game', async () => {
+    const { db, d, pubsub, matchId } = await finishedGame();
+    await voteRematch(d, { matchId, userId: 'u1' });
+    await voteRematch(d, { matchId, userId: 'u2' });
+    // Only the old game's channel fails, so the deal goes out but the votes don't.
+    const broken = {
+      ...d,
+      pubsub: {
+        publish: async (channel: string, msg: unknown) => {
+          if (channel === 'match:' + matchId) throw new Error('pubsub down');
+          await pubsub.publish(channel, msg);
+        },
+        subscribe: pubsub.subscribe.bind(pubsub),
+      },
+    };
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await voteRematch(broken, { matchId, userId: 'u3' });
+    err.mockRestore();
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.rematch.rematchId).toBeTruthy();
+    expect((await getMatch(db as any, matchId))!.rematchId).toBe(res.rematch.rematchId);
+    expect(await loadGameState(db as any, res.rematch.rematchId!)).not.toBeNull();
     expect(await matchCount(db)).toBe(2);
   });
 

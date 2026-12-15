@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { DB, Match } from '../db';
 import {
-  getMatch, listPlayers, addPlayer, claimForDeal, deleteMatch, users,
+  getMatch, listPlayers, addPlayer, deleteMatch, users,
   createMatch, setWantsRematch, claimRematch, closeRematch,
 } from '../db';
 import type { RuntimeDeps } from './deps';
@@ -66,21 +66,37 @@ export async function voteRematch(
 
   // Everyone said yes. Build and deal the new table, then race to link it: only one caller
   // wins. Dealing before linking means a visible rematchId always points at a dealt game.
+  // It's created already 'active', so it is never a joinable/deletable lobby, even briefly.
   const fresh = await createMatch(deps.db, {
     createdBy: old.createdBy,
     seats: now.length,
     joinCode: makeJoinCode(deps.rng),
     callRoom: callRoomFor(old),
+    status: 'active',
   });
-  for (const p of now) await addPlayer(deps.db, { matchId: fresh.id, userId: p.userId, seatIndex: p.seatIndex });
-  await claimForDeal(deps.db, fresh.id);
-  await dealIn(deps, fresh.id, now.length);
-  if (!(await claimRematch(deps.db, input.matchId, fresh.id))) {
+  let linked: boolean;
+  try {
+    for (const p of now) await addPlayer(deps.db, { matchId: fresh.id, userId: p.userId, seatIndex: p.seatIndex });
+    await dealIn(deps, fresh.id, now.length);
+    linked = await claimRematch(deps.db, input.matchId, fresh.id);
+  } catch (e) {
+    // Don't leave a half-built game behind (unlinked, 'active', maybe never dealt) in
+    // everyone's kitchen; the votes stand, so the next yes tries again.
+    await deleteMatch(deps.db, fresh.id);
+    throw e;
+  }
+  if (!linked) {
     // Someone else's rematch was linked first (or a player left): drop ours (its state cascades).
     await deleteMatch(deps.db, fresh.id);
     return { ok: true, rematch: await getRematchView(deps.db, input.matchId) };
   }
-  return { ok: true, rematch: await publishView(deps, input.matchId) };
+  try {
+    return { ok: true, rematch: await publishView(deps, input.matchId) };
+  } catch (e) {
+    // The game is dealt and linked; tables pick it up on their next resync.
+    console.error('voteRematch: publishing the rematch failed', e);
+    return { ok: true, rematch: await getRematchView(deps.db, input.matchId) };
+  }
 }
 
 /** Leave the results ("Back to the kitchen"): a no that closes the offer for everyone. */

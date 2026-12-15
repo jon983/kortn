@@ -11,6 +11,8 @@ export interface CreateMatchInput {
   settings?: MatchSettings;
   /** Video room to use; omit for the game's own (roomNameFor(id)). */
   callRoom?: string | null;
+  /** Omit for a table being set up ('lobby'); a rematch is created already 'active'. */
+  status?: Match['status'];
 }
 
 export async function createMatch(db: DB, input: CreateMatchInput): Promise<Match> {
@@ -22,6 +24,7 @@ export async function createMatch(db: DB, input: CreateMatchInput): Promise<Matc
       joinCode: input.joinCode,
       settings: input.settings ?? {},
       callRoom: input.callRoom ?? null,
+      ...(input.status ? { status: input.status } : {}),
     })
     .returning();
   return row;
