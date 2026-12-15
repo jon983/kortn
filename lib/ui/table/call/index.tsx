@@ -25,6 +25,13 @@ const remember = (on: boolean) => { try { localStorage.setItem(AUTO_KEY, on ? '1
 const remembered = () => { try { return localStorage.getItem(AUTO_KEY) === '1'; } catch { return false; } };
 
 /**
+ * Daily keeps one call object per page. Moving to a new table (Play again) unmounts the
+ * old provider, whose teardown (leave, then destroy) is still running when the new one
+ * joins: wait for it, or the new table would adopt the dying call object and lose it.
+ */
+let pendingTeardown: Promise<void> = Promise.resolve();
+
+/**
  * Owns the game's Daily call: created only when the player taps to join (or
  * rejoins automatically if they were in the call last time on this device).
  */
@@ -38,34 +45,54 @@ export function CallProvider({ fetchCredentials, volume = 1, children }: {
   const [state, setState] = useState<CallState>('idle');
   const [error, setError] = useState<string | null>(null);
   const callRef = useRef<DailyCall | null>(null);
+  /** Bumped on unmount: a join begun before it belongs to a provider that's gone. */
+  const mountRef = useRef(0);
 
-  const teardown = useCallback(async () => {
+  const teardown = useCallback(() => {
     const co = callRef.current;
     callRef.current = null;
     setCall(null);
-    if (co && !co.isDestroyed()) {
+    if (!co || co.isDestroyed()) return Promise.resolve();
+    const done = (async () => {
       await co.leave().catch(() => {});
       await co.destroy().catch(() => {});
-    }
+    })();
+    pendingTeardown = Promise.all([pendingTeardown, done]).then(() => {});
+    return done;
   }, []);
 
   const join = useCallback(async () => {
     if (callRef.current) return;
+    const mount = mountRef.current;
+    const gone = () => mountRef.current !== mount;
     setState('joining');
     setError(null);
+    let co: DailyCall | null = null;
     try {
       const creds = await fetchCredentials();
       if (!creds.ok) throw new Error(creds.reason);
       const Daily = (await import('@daily-co/daily-js')).default;
-      const co = Daily.getCallInstance() ?? Daily.createCallObject();
-      callRef.current = co;
-      setCall(co);
-      co.on('left-meeting', () => { if (callRef.current === co) { void teardown(); setState('idle'); } });
-      co.on('error', (ev) => { setError(ev?.errorMsg ?? 'Call error'); setState('error'); void teardown(); });
-      await co.join({ url: creds.url, token: creds.token });
+      await pendingTeardown;
+      if (gone()) return; // unmounted while fetching: start nothing
+      co = Daily.getCallInstance() ?? Daily.createCallObject();
+      const self = co;
+      callRef.current = self;
+      setCall(self);
+      self.on('left-meeting', () => { if (callRef.current === self) { void teardown(); setState('idle'); } });
+      self.on('error', (ev) => { setError(ev?.errorMsg ?? 'Call error'); setState('error'); void teardown(); });
+      await self.join({ url: creds.url, token: creds.token });
+      if (gone()) {
+        // Unmounted mid-join: the unmount's teardown normally took it already; make sure.
+        if (callRef.current === self) await teardown();
+        return;
+      }
       setState('joined');
       remember(true);
     } catch (e) {
+      if (gone()) {
+        if (co && callRef.current === co) await teardown();
+        return;
+      }
       setError(e instanceof Error ? e.message : 'Couldn’t join the call');
       setState('error');
       await teardown();
@@ -80,7 +107,10 @@ export function CallProvider({ fetchCredentials, volume = 1, children }: {
 
   useEffect(() => {
     if (remembered()) void join();
-    return () => { void teardown(); };
+    return () => {
+      mountRef.current++;
+      void teardown();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per table mount
   }, []);
 
