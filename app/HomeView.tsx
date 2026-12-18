@@ -17,14 +17,16 @@ export interface HomeViewProps {
   stats: UserStats;
   boards: Leaderboards;
   minHands: number;
+  /** The kitchen's change marker as of this render (see KitchenLive). */
+  pulse: string;
   games: Omit<GameRowProps, 'now'>[];
 }
 
 /** The kitchen as a corner deli: a hanging shop sign, then the menu board (record, leaderboard, actions, today's tables). */
-export function HomeView({ userId, myName, stats, boards, minHands, games }: HomeViewProps) {
+export function HomeView({ userId, myName, stats, boards, minHands, pulse, games }: HomeViewProps) {
   return (
     <RoomBackdrop plate="room-home" kitchenLink={false} ambient>
-      <KitchenLive games={games} />
+      <KitchenLive games={games} pulse={pulse} />
       <HomeHeader name={myName} />
       <main className="mx-auto max-w-[860px] px-3 pb-12 sm:px-5">
         <ShopSign name={myName} className="settle pb-2" />

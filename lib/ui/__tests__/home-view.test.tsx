@@ -14,7 +14,7 @@ import { HomeView } from '../../../app/HomeView';
 
 describe('the kitchen', () => {
   it('has no "pull up a chair" sign-off under the menu card', () => {
-    render(<HomeView userId="u1" myName="Ruth" stats={{} as any} boards={{} as any} minHands={10} games={[]} />);
+    render(<HomeView userId="u1" myName="Ruth" stats={{} as any} boards={{} as any} minHands={10} pulse="" games={[]} />);
     expect(screen.getByText("Today's tables")).toBeInTheDocument(); // the menu card rendered
     expect(screen.queryByText(/pull up a chair/i)).toBeNull();
     expect(screen.queryByText(/always a seat at the table/i)).toBeNull();

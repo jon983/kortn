@@ -4,7 +4,9 @@ import { makeTestDb } from './helpers';
 import { upsertUser } from '../repositories/users';
 import {
   createMatch, getMatch, getMatchByJoinCode, listMatchesForUser, updateMatchStatus, setMatchWinner, deleteMatch,
+  kitchenPulse,
 } from '../repositories/matches';
+import { initGameState, saveGameState } from '../repositories/games';
 import { matchPlayers, matches, gameStates } from '../schema';
 import { sql } from 'drizzle-orm';
 
@@ -91,5 +93,36 @@ describe('matches repository', () => {
     expect(done?.status).toBe('finished');
     expect(done?.winnerUserId).toBe('u1');
     expect(done?.finishedAt).not.toBeNull();
+  });
+
+  it('kitchenPulse changes exactly when something on your kitchen list would', async () => {
+    const { db, client } = await makeTestDb();
+    close = () => client.close();
+    await upsertUser(db as any, { id: 'u1', displayName: 'A' });
+    await upsertUser(db as any, { id: 'u2', displayName: 'B' });
+    const pulse = () => kitchenPulse(db as any, 'u1');
+
+    expect(await pulse()).toBe(''); // no tables
+    const m = await createMatch(db as any, { createdBy: 'u1', seats: 2, joinCode: 'PULSE' });
+    await db.insert(matchPlayers).values({ matchId: m.id, userId: 'u1', seatIndex: 0 });
+    const setUp = await pulse();
+    expect(setUp).not.toBe('');
+    expect(await pulse()).toBe(setUp); // nothing happened → same
+
+    await db.insert(matchPlayers).values({ matchId: m.id, userId: 'u2', seatIndex: 1 });
+    const joined = await pulse();
+    expect(joined).not.toBe(setUp); // someone sat down
+
+    await updateMatchStatus(db as any, m.id, 'active');
+    await initGameState(db as any, m.id, {} as any);
+    const dealt = await pulse();
+    expect(dealt).not.toBe(joined); // dealt
+
+    await saveGameState(db as any, m.id, 0, {} as any);
+    const moved = await pulse();
+    expect(moved).not.toBe(dealt); // a move
+
+    await setMatchWinner(db as any, m.id, 'u1');
+    expect(await pulse()).toBe(''); // finished → off the list
   });
 });

@@ -37,6 +37,13 @@ export function mergeRematch(a: RematchView, b: RematchView): RematchView {
 const CLOSED = 2; // EventSource.CLOSED (avoid touching the global in SSR)
 
 /**
+ * How long the tab may sit in the background before the stream is closed. Long enough that
+ * a player waiting in another tab still hears their turn come round; short enough that a
+ * forgotten tab doesn't hold a server open (and reconnect it every few minutes) for days.
+ */
+export const PARK_AFTER_MS = 15 * 60_000;
+
+/**
  * Live table updates over SSE, kept healthy:
  *  - If the browser gives up on the stream (a reconnect that got a non-200,
  *    e.g. an expired session after the tab slept), reopen it with backoff
@@ -44,6 +51,8 @@ const CLOSED = 2; // EventSource.CLOSED (avoid touching the global in SSR)
  *  - Whenever the stream (re)opens, or the tab comes back to the foreground /
  *    the network returns, re-fetch the current table so nothing missed in the
  *    gap is lost.
+ *  - After PARK_AFTER_MS in the background, close the stream; coming back
+ *    reopens it and re-fetches as above.
  */
 export function useMatchStream(
   matchId: string,
@@ -70,6 +79,8 @@ export function useMatchStream(
     let disposed = false;
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let parkTimer: ReturnType<typeof setTimeout> | null = null;
+    let parked = false;
     let attempt = 0;
 
     // Offline / transient failures are fine: the stream or the next resync will catch up.
@@ -130,7 +141,7 @@ export function useMatchStream(
     };
 
     const scheduleReopen = () => {
-      if (disposed || retryTimer) return;
+      if (disposed || retryTimer || parked) return;
       const delay = Math.min(1000 * 2 ** attempt, 15000);
       attempt++;
       retryTimer = setTimeout(() => {
@@ -141,8 +152,21 @@ export function useMatchStream(
       }, delay);
     };
 
+    const park = () => {
+      parkTimer = null;
+      parked = true;
+      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+      es?.close();
+      es = null;
+    };
+
     const onWake = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        if (!parkTimer && !parked) parkTimer = setTimeout(park, PARK_AFTER_MS);
+        return;
+      }
+      if (parkTimer) { clearTimeout(parkTimer); parkTimer = null; }
+      parked = false;
       if (!es || es.readyState === CLOSED) {
         if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
         attempt = 0;
@@ -152,12 +176,15 @@ export function useMatchStream(
     };
 
     open();
+    // Opened straight into a background tab: no visibilitychange will start the clock.
+    if (document.visibilityState === 'hidden') parkTimer = setTimeout(park, PARK_AFTER_MS);
     document.addEventListener('visibilitychange', onWake);
     window.addEventListener('online', onWake);
     window.addEventListener('pageshow', onWake);
     return () => {
       disposed = true;
       if (retryTimer) clearTimeout(retryTimer);
+      if (parkTimer) clearTimeout(parkTimer);
       es?.close();
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('online', onWake);
