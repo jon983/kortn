@@ -11,6 +11,7 @@ vi.mock('../../../app/HomeView', () => ({ HomeView: () => <p>kitchen</p> }));
 vi.mock('../../db', () => ({
   db: {},
   upsertUser: async () => {},
+  kitchenPulse: async () => '',
   listMatchesForUser: async () => [],
   getHandAggregates: async () => new Map(),
   getUserStats: async () => ({}),

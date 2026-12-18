@@ -5,7 +5,7 @@ import { HomeView } from './HomeView';
 import { FrontPage } from './FrontPage';
 import { playOrderFrom } from '../lib/ui/table-geometry';
 import { isYourTurn } from '../lib/ui/deli/yourTurn';
-import { db, listMatchesForUser, listPlayersWithNames, loadGameState, getUserStats, getHandAggregates, leaderboardsFrom, upsertUser } from '../lib/db';
+import { db, kitchenPulse, listMatchesForUser, listPlayersWithNames, loadGameState, getUserStats, getHandAggregates, leaderboardsFrom, upsertUser } from '../lib/db';
 
 const MIN_HANDS = 10;
 
@@ -17,7 +17,9 @@ export default async function Home() {
 
   // Keep our copy of name + picture in step with the account, so other players
   // see your avatar at the table. (No uploaded picture → initials.)
-  const me = await currentUser();
+  // The change marker comes first, so the page can only be newer than it: at worst one
+  // extra re-render, never a missed change (see KitchenLive).
+  const [me, pulse] = await Promise.all([currentUser(), kitchenPulse(db, userId)]);
   const myName = await upsertUser(db, { id: userId, displayName: accountName(me), avatarUrl: me?.hasImage ? me.imageUrl : null });
 
   const [matches, hands] = await Promise.all([listMatchesForUser(db, userId), getHandAggregates(db)]);
@@ -59,6 +61,7 @@ export default async function Home() {
       stats={stats}
       boards={boards}
       minHands={MIN_HANDS}
+      pulse={pulse}
       games={summaries.map(({ match: m, players, yourTurn, hostName }) => ({
         id: m.id,
         status: m.status as 'lobby' | 'active',

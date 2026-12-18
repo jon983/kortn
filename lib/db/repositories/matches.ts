@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { DB } from '../client';
 import { matches, matchPlayers, gameStates, type MatchSettings } from '../schema';
 
@@ -66,6 +66,28 @@ export async function listMatchesForUser(db: DB, userId: string): Promise<MatchL
     number: Number(r.number),
     lastActiveAt: new Date(Number(r.lastActiveMs)),
   }));
+}
+
+/**
+ * A cheap fingerprint of your kitchen list: one indexed query instead of a full page
+ * render. It changes when a table you sit at is set up, gains or loses a player, is
+ * dealt, takes a move, or leaves the list (finished, abandoned, deleted). '' with no
+ * tables. Compare it for equality only; its format is not a contract.
+ */
+export async function kitchenPulse(db: DB, userId: string): Promise<string> {
+  const rows = await db
+    .select({
+      id: matches.id,
+      status: matches.status,
+      version: gameStates.version,
+      players: sql<number>`(select count(*) from ${matchPlayers} mp2 where mp2.match_id = ${matches.id})`,
+    })
+    .from(matchPlayers)
+    .innerJoin(matches, eq(matches.id, matchPlayers.matchId))
+    .leftJoin(gameStates, eq(gameStates.matchId, matches.id))
+    .where(and(eq(matchPlayers.userId, userId), inArray(matches.status, ['lobby', 'active'])))
+    .orderBy(matches.id);
+  return rows.map((r) => `${r.id}:${r.status}:${r.version ?? '-'}:${Number(r.players)}`).join(',');
 }
 
 export async function updateMatchStatus(db: DB, id: string, status: Match['status']): Promise<void> {
