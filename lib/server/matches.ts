@@ -5,9 +5,9 @@ import {
   loadGameState, saveGameState, OptimisticLockError,
   createMatch as createMatchRow,
 } from '../db';
-import { startMatch as engineStartMatch, shuffle } from '../kalooki';
+import { startMatch as engineStartMatch, shuffle, type MatchState } from '../kalooki';
 
-function makeJoinCode(rng: () => number): string {
+export function makeJoinCode(rng: () => number): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
   for (let i = 0; i < 4; i++) code += alphabet[Math.floor(rng() * alphabet.length)];
@@ -75,29 +75,38 @@ export async function startGame(
     return { ok: false, reason: 'Seats not filled' };
   }
 
-  for (const p of players) await updatePlayer(deps.db, input.matchId, p.seatIndex, { bitsPaid: 4 });
-  await reseatPlayers(deps, input.matchId, players);
-
-  const seed = Math.floor(deps.rng() * 2_147_483_647);
-  const state = engineStartMatch({ seats: match.seats, seed });
-  await initGameState(deps.db, input.matchId, state);
-  await deps.pubsub.publish('match:' + input.matchId, state);
+  await dealIn(deps, input.matchId, match.seats);
   return { ok: true };
 }
 
 /**
- * End a game early (people walked away). Any seated player may do it. The match
+ * Deal a claimed table (status already 'active'): take each player's 4-bit buy-in,
+ * shuffle the seats, deal the first hand and push it to the table.
+ */
+export async function dealIn(deps: RuntimeDeps, matchId: string, seats: number): Promise<MatchState> {
+  const players = await listPlayers(deps.db, matchId);
+  for (const p of players) await updatePlayer(deps.db, matchId, p.seatIndex, { bitsPaid: 4 });
+  await reseatPlayers(deps, matchId, players);
+
+  const seed = Math.floor(deps.rng() * 2_147_483_647);
+  const state = engineStartMatch({ seats, seed });
+  await initGameState(deps.db, matchId, state);
+  await deps.pubsub.publish('match:' + matchId, state);
+  return state;
+}
+
+/**
+ * End a game early (people walked away). Only an admin may do it. The match
  * is marked abandoned: no winner, no pot paid out, and it doesn't count as a
  * game played — only the bits already paid hand-by-hand stand.
  */
 export async function endMatch(
   deps: RuntimeDeps,
-  input: { matchId: string; userId: string },
+  input: { matchId: string; userId: string; isAdmin: boolean },
 ): Promise<SubmitResult> {
   const match = await getMatch(deps.db, input.matchId);
   if (!match) return { ok: false, reason: 'No such match' };
-  const players = await listPlayers(deps.db, input.matchId);
-  if (!players.some((p) => p.userId === input.userId)) return { ok: false, reason: 'Not a player in this match' };
+  if (!input.isAdmin) return { ok: false, reason: 'Only an admin can end a game' };
   if (match.status !== 'lobby' && match.status !== 'active') return { ok: false, reason: 'This game is already over' };
 
   if (match.status === 'lobby') {

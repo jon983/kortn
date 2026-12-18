@@ -13,6 +13,8 @@ export interface GameRowProps {
   /** `out`: busted / no longer in this game — shown greyed with "out" instead of points. */
   players: { name: string; score: number | null; out?: boolean }[];
   isHost: boolean;
+  /** The viewer is an admin and may abandon the game. */
+  canAbandon: boolean;
   now?: Date;
   /** Position in the list (reserved for staggered effects). */
   index?: number;
@@ -27,7 +29,7 @@ export interface GameRowProps {
 const QUIET_LINK = 'font-script text-[16px] text-deli-green/55 hover:text-deli-red hover:underline disabled:opacity-40';
 
 /** One game as a deli queue ticket: stamped number, who's playing, a dotted leader to Play. */
-export function GameRow({ id, status, number, seats, lastActiveAt, players, isHost, now, yourTurn = false, joinCode, hostName }: GameRowProps) {
+export function GameRow({ id, status, number, seats, lastActiveAt, players, isHost, canAbandon, now, yourTurn = false, joinCode, hostName }: GameRowProps) {
   if (status === 'lobby' && joinCode) {
     return <LobbyTicket id={id} number={number} seats={seats} players={players} joinCode={joinCode} hostName={hostName ?? 'the host'} isHost={isHost} />;
   }
@@ -73,7 +75,7 @@ export function GameRow({ id, status, number, seats, lastActiveAt, players, isHo
         </Link>
         {status === 'lobby' && isHost
           ? <DeleteGameButton matchId={id} label="delete" className={QUIET_LINK} />
-          : <EndGameButton matchId={id} label="abandon" className={QUIET_LINK} />}
+          : canAbandon && <EndGameButton matchId={id} label="abandon" className={QUIET_LINK} />}
       </div>
     </div>
   );

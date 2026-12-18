@@ -30,6 +30,12 @@ export const matches = pgTable('matches', {
   settings: jsonb('settings').$type<MatchSettings>().notNull().default({}),
   joinCode: text('join_code').notNull().unique(),
   winnerUserId: text('winner_user_id').references(() => users.id),
+  /** Video room name; null means roomNameFor(id). A rematch copies its previous game's room. */
+  callRoom: text('call_room'),
+  /** The game a Play Again rematch dealt from this one (no FK: just a pointer). */
+  rematchId: uuid('rematch_id'),
+  /** Who left the results, closing the Play Again offer. */
+  rematchClosedBy: text('rematch_closed_by').references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
 });
@@ -43,6 +49,8 @@ export const matchPlayers = pgTable('match_players', {
   rebought: boolean('rebought').notNull().default(false),
   status: seatStatusEnum('status').notNull().default('active'),
   finalPlacing: integer('final_placing'),
+  /** Said yes to Play Again on this game's results. */
+  wantsRematch: boolean('wants_rematch').notNull().default(false),
 }, (t) => ({
   pk: primaryKey({ columns: [t.matchId, t.seatIndex] }),
   uniqueUserPerMatch: uniqueIndex('match_players_match_user_uq').on(t.matchId, t.userId),

@@ -18,14 +18,14 @@ function fakeDaily(): DailyClient & { tokens: unknown[] } {
   };
 }
 
-async function setup(status: 'lobby' | 'active') {
+async function setup(status: 'lobby' | 'active' | 'finished' | 'abandoned') {
   const { db, client } = await makeTestDb();
   close = () => client.close();
   for (const u of ['u1', 'u2', 'u3']) await upsertUser(db as any, { id: u, displayName: u });
   const m = await createMatch(db as any, { createdBy: 'u1', seats: 2, joinCode: 'C1' });
   await addPlayer(db as any, { matchId: m.id, userId: 'u1', seatIndex: 0 });
   await addPlayer(db as any, { matchId: m.id, userId: 'u2', seatIndex: 1 });
-  if (status === 'active') await (db as any).update(matches).set({ status: 'active' }).where(eq(matches.id, m.id));
+  if (status !== 'lobby') await (db as any).update(matches).set({ status }).where(eq(matches.id, m.id));
   return { db, matchId: m.id };
 }
 
@@ -48,9 +48,31 @@ describe('getCallCredentials', () => {
     expect(daily.createToken).not.toHaveBeenCalled();
   });
 
-  it('refuses a game that is not in play', async () => {
+  it('refuses a game that has not started', async () => {
     const { db, matchId } = await setup('lobby');
     const res = await getCallCredentials({ db: db as any, daily: fakeDaily() }, { matchId, userId: 'u1', displayName: 'A' });
-    expect(res.ok).toBe(false);
+    expect(res).toEqual({ ok: false, reason: 'This game hasn’t started' });
+  });
+
+  it.each(['finished', 'abandoned'] as const)('still gives a seated player a pass once the game is %s', async (status) => {
+    const { db, matchId } = await setup(status);
+    const res = await getCallCredentials({ db: db as any, daily: fakeDaily() }, { matchId, userId: 'u1', displayName: 'A' });
+    expect(res.ok).toBe(true);
+  });
+
+  it('a rematch uses the stored room', async () => {
+    const { db, matchId } = await setup('active');
+    await (db as any).update(matches).set({ callRoom: 'kortn-abc' }).where(eq(matches.id, matchId));
+    const daily = fakeDaily();
+    const res = await getCallCredentials({ db: db as any, daily }, { matchId, userId: 'u1', displayName: 'A' });
+    expect(res).toEqual({ ok: true, url: 'https://x.daily.co/kortn-abc', token: 'TOK' });
+    expect(daily.getOrCreateRoom).toHaveBeenCalledWith('kortn-abc');
+    expect(daily.tokens[0]).toMatchObject({ roomName: 'kortn-abc' });
+  });
+
+  it('refuses someone not seated, even after the game', async () => {
+    const { db, matchId } = await setup('finished');
+    const res = await getCallCredentials({ db: db as any, daily: fakeDaily() }, { matchId, userId: 'u3', displayName: 'X' });
+    expect(res).toEqual({ ok: false, reason: 'Not a player in this game' });
   });
 });

@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getProdDeps, createLobby, joinLobby, endMatch, leaveLobby } from '../../lib/server';
 import { db, getMatch, deleteMatch } from '../../lib/db';
 import { accountName } from '../../lib/account-name';
+import { isAdmin } from '../../lib/admin';
 
 async function displayName(): Promise<string | null> {
   return accountName(await currentUser());
@@ -39,11 +40,11 @@ export async function joinTableAction(formData: FormData): Promise<{ matchId: st
   }
 }
 
-/** End a game people walked away from: abandoned, no winner, no pot paid. Any seated player may. */
+/** End a game people walked away from: abandoned, no winner, no pot paid. Admins only. */
 export async function endGameAction(matchId: string): Promise<{ ok: boolean; reason?: string }> {
   const { userId } = await auth();
   if (!userId) return { ok: false, reason: 'unauthorized' };
-  const res = await endMatch(getProdDeps(), { matchId, userId });
+  const res = await endMatch(getProdDeps(), { matchId, userId, isAdmin: isAdmin(userId) });
   if (res.ok) revalidatePath('/');
   return res.ok ? { ok: true } : { ok: false, reason: res.reason };
 }

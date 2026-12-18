@@ -3,6 +3,8 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useMatchStream, type ChatLine } from './useMatchStream';
+import { usePlayAgain } from './usePlayAgain';
+import { getRematchAction } from '../../../app/actions/rematch';
 import { ChatPanel } from './ChatPanel';
 import { playYourTurn, playHandEnd, unlockAudioOnce, primeAudio, setVolume as setSoundVolume, setTurnSound, savedTurnSound, TURN_SOUNDS, type TurnSound } from './sounds';
 import { getTableView } from '../../../app/actions/play';
@@ -26,7 +28,7 @@ import { useCentrePadding } from './useCentrePadding';
 import { countLine } from './countLine';
 import { joinCallAction } from '../../../app/actions/call';
 import { extendRun, type Action, type TableMeld } from '../../kalooki';
-import type { ClientView, ServerAction } from '../../server';
+import type { ClientView, RematchView, ServerAction } from '../../server';
 
 /** Secondary table buttons (Sort, Add space, run ends): cream pills with a green edge. */
 const ctrlBtn = 'deli-pill deli-pill--table btn-lift';
@@ -67,8 +69,14 @@ const HEADER_TAG = 'font-cond rounded-full border border-deli-cream/50 px-2.5 py
 const ICON_TAG = 'flex items-center justify-center rounded-full border border-deli-cream/50 px-2 py-[3px] text-deli-cream hover:bg-deli-cream/10';
 const PRINTED_TAG = 'whitespace-nowrap rounded-[3px] bg-deli-cream px-1.5 font-sans-deli text-[9px] font-semibold uppercase leading-[1.45] tracking-[.14em] text-deli-green sm:py-px sm:text-[10.5px]';
 
-export function TableView({ matchId, initial, initialChat = [] }: { matchId: string; initial: ClientView; initialChat?: ChatLine[] }) {
-  const { view, chat, connected } = useMatchStream(matchId, initial, initialChat, { fetchView: () => getTableView(matchId) });
+export function TableView({ matchId, initial, initialChat = [], initialRematch }: {
+  matchId: string; initial: ClientView; initialChat?: ChatLine[]; initialRematch?: RematchView;
+}) {
+  const { view, chat, connected, rematch, applyRematch } = useMatchStream(matchId, initial, initialChat, {
+    fetchView: () => getTableView(matchId),
+    initialRematch,
+    fetchRematch: () => getRematchAction(matchId),
+  });
   const [selected, setSelected] = useState<string[]>([]);
   const [staged, setStaged] = useState<{ cards: import('../../kalooki').Card[] }[]>([]);
   const [order, setOrder] = useState<string[] | null>(null);
@@ -87,6 +95,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
   }
   const [obligationId, setObligationId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const { playAgain, leave } = usePlayAgain(matchId, rematch, applyRematch, setToast);
   const [showScores, setShowScores] = useState(false);
   // Chat open state (toggled from the top bar) + unread count while closed.
   const [chatOpen, setChatOpen] = useState(false);
@@ -631,7 +640,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
   }
 
   return (
-    <CallProvider fetchCredentials={() => joinCallAction(matchId)} enabled={!view.matchFinished} volume={videoVolume}>
+    <CallProvider fetchCredentials={() => joinCallAction(matchId)} volume={videoVolume}>
     <BigMeldsContext.Provider value={bigMelds}>
     <div ref={rootRef} className="relative flex min-h-screen flex-col text-bone">
       {/* status bar: the deli's green header with printed tags. */}
@@ -639,7 +648,12 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
           Wider: left controls · whose move (centred) · right controls. */}
       <div data-table-header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 bg-deli-green px-3 py-2 text-xs text-deli-cream shadow-[0_2px_0_var(--color-deli-cream),0_6px_16px_rgba(0,0,0,.4)] sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-4">
         <span className="flex items-center gap-2 justify-self-start sm:gap-3">
-          <Link href="/" className={`${HEADER_TAG} whitespace-nowrap`}>
+          {/* Once the game is over, leaving this way closes Play again too, so nobody's left waiting. */}
+          <Link
+            href="/"
+            onClick={view.matchFinished ? (e) => { e.preventDefault(); void leave(); } : undefined}
+            className={`${HEADER_TAG} whitespace-nowrap`}
+          >
             Kitchen
           </Link>
           {/* Escape hatch for any glitch: a full reload re-syncs everything. */}
@@ -655,7 +669,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
         </span>
         <span className="order-last flex w-full items-center justify-center gap-3 sm:order-none sm:w-auto sm:justify-self-center">
           {/* Phones: call buttons live on this second row so the top row never overflows. */}
-          {!view.matchFinished && <span className="sm:hidden"><CallControls /></span>}
+          <span className="sm:hidden"><CallControls /></span>
           {isMyTurn(view) ? (
             <span key={`turn-${view.roundNumber}-${view.currentTurn}`} className="deli-ribbon deli-ribbon--red deli-ribbon-drop !px-7 !py-1 !text-[12px] sm:!py-1.5 sm:!text-[13px]">
               Your turn
@@ -665,7 +679,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
           )}
         </span>
         <span className="flex items-center gap-1.5 justify-self-end sm:gap-2">
-          {!view.matchFinished && <span className="hidden sm:inline-flex"><CallControls /></span>}
+          <span className="hidden sm:inline-flex"><CallControls /></span>
           <button
             type="button"
             aria-label={chatOpen ? 'Close chat' : 'Open chat'}
@@ -987,7 +1001,7 @@ export function TableView({ matchId, initial, initialChat = [] }: { matchId: str
       )}
 
       {/* overlays */}
-      {view.matchFinished && <MatchSummary view={view} />}
+      {view.matchFinished && <MatchSummary view={view} rematch={rematch} onPlayAgain={() => void playAgain()} onLeave={() => void leave()} />}
       {!view.matchFinished && view.roundFinished && view.you.status === 'busted' && !view.you.rebought ? (
         <RebuyPrompt
           canRebuy={

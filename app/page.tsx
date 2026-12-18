@@ -1,5 +1,6 @@
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { accountName } from '../lib/account-name';
+import { isAdmin } from '../lib/admin';
 import { HomeView } from './HomeView';
 import { FrontPage } from './FrontPage';
 import { playOrderFrom } from '../lib/ui/table-geometry';
@@ -12,6 +13,7 @@ export default async function Home() {
   const { userId } = await auth();
   // Not signed in: the front door, not the kitchen.
   if (!userId) return <FrontPage />;
+  const admin = isAdmin(userId);
 
   // Keep our copy of name + picture in step with the account, so other players
   // see your avatar at the table. (No uploaded picture → initials.)
@@ -65,6 +67,7 @@ export default async function Home() {
         lastActiveAt: m.lastActiveAt,
         players,
         isHost: m.createdBy === userId,
+        canAbandon: admin,
         yourTurn,
         joinCode: m.joinCode,
         hostName,

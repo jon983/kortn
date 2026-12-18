@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 // Fake Daily: participants keyed by session id, each with user_id + track states.
 const fake = {
@@ -21,9 +21,27 @@ vi.mock('@daily-co/daily-react', () => ({
   useAudioTrack: (id: string) => ({ isOff: !fake.participants[id]?.audio }),
   useActiveSpeakerId: () => fake.speaker,
 }));
-const join = vi.fn(async () => {});
-const createCallObject = vi.fn(() => ({ on: vi.fn(), join, leave: vi.fn(async () => {}), destroy: vi.fn(async () => {}), isDestroyed: () => false }));
-vi.mock('@daily-co/daily-js', () => ({ default: { createCallObject, getCallInstance: () => undefined } }));
+const join = vi.fn(async (_opts?: unknown) => {});
+// Like Daily, one call object per page: getCallInstance returns it until it is destroyed.
+// Set destroyGate to hold destroy() open (a slow teardown).
+const dailyJs = { instance: undefined as any, destroyGate: null as Promise<void> | null };
+const createCallObject = vi.fn(() => {
+  const co: any = {
+    destroyed: false,
+    on: vi.fn(),
+    join: vi.fn(async (opts: unknown) => join(opts)),
+    leave: vi.fn(async () => {}),
+    destroy: vi.fn(async () => {
+      if (dailyJs.destroyGate) await dailyJs.destroyGate;
+      co.destroyed = true;
+      if (dailyJs.instance === co) dailyJs.instance = undefined;
+    }),
+    isDestroyed: () => co.destroyed,
+  };
+  dailyJs.instance = co;
+  return co;
+});
+vi.mock('@daily-co/daily-js', () => ({ default: { createCallObject, getCallInstance: () => dailyJs.instance } }));
 
 import { CallProvider, CallControls, SeatVideo } from '../call';
 
@@ -40,6 +58,8 @@ beforeEach(() => {
   fake.participants = {};
   fake.localId = '';
   fake.speaker = null;
+  dailyJs.instance = undefined;
+  dailyJs.destroyGate = null;
   vi.clearAllMocks();
   vi.stubGlobal('localStorage', memoryStorage());
 });
@@ -93,6 +113,63 @@ describe('CallControls', () => {
     const creds = vi.fn(async () => ({ ok: true as const, url: 'u', token: 't' }));
     render(<CallProvider fetchCredentials={creds}><CallControls /></CallProvider>);
     await waitFor(() => expect(creds).toHaveBeenCalled());
+  });
+});
+
+describe('moving to another table (Play again)', () => {
+  const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+
+  it('the new table waits for the old call to be destroyed, then makes its own', async () => {
+    localStorage.setItem('kortn:call:auto', '1');
+    const creds = async () => ({ ok: true as const, url: 'u', token: 't' });
+    const old = render(<CallProvider fetchCredentials={creds}><CallControls /></CallProvider>);
+    await waitFor(() => expect(screen.getByRole('button', { name: /leave video call/i })).toBeInTheDocument());
+    const first = createCallObject.mock.results[0].value;
+
+    let finishDestroy!: () => void;
+    dailyJs.destroyGate = new Promise<void>((r) => { finishDestroy = r; });
+    old.unmount(); // old table: leave() then a slow destroy()
+    render(<CallProvider fetchCredentials={creds}><CallControls /></CallProvider>);
+    await flush();
+    expect(first.destroy).toHaveBeenCalled();
+    expect(createCallObject).toHaveBeenCalledTimes(1); // still waiting: not adopting the dying call
+    expect(first.join).toHaveBeenCalledTimes(1);
+
+    await act(async () => { finishDestroy(); });
+    await waitFor(() => expect(createCallObject).toHaveBeenCalledTimes(2));
+    const second = createCallObject.mock.results[1].value;
+    expect(second).not.toBe(first);
+    await waitFor(() => expect(second.join).toHaveBeenCalledTimes(1));
+    expect(first.join).toHaveBeenCalledTimes(1);
+  });
+
+  it('a join still fetching credentials when the table unmounts never starts a call', async () => {
+    localStorage.setItem('kortn:call:auto', '1');
+    let answer!: (c: { ok: true; url: string; token: string }) => void;
+    const creds = vi.fn(() => new Promise<{ ok: true; url: string; token: string }>((r) => { answer = r; }));
+    const { unmount } = render(<CallProvider fetchCredentials={creds}><CallControls /></CallProvider>);
+    await waitFor(() => expect(creds).toHaveBeenCalled());
+    unmount();
+    await act(async () => { answer({ ok: true, url: 'u', token: 't' }); });
+    await flush();
+    expect(createCallObject).not.toHaveBeenCalled();
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it('a call that finishes joining after the table unmounts is torn down', async () => {
+    localStorage.setItem('kortn:call:auto', '1');
+    let joined!: () => void;
+    join.mockImplementationOnce(() => new Promise<void>((r) => { joined = r; }));
+    const creds = async () => ({ ok: true as const, url: 'u', token: 't' });
+    const { unmount } = render(<CallProvider fetchCredentials={creds}><CallControls /></CallProvider>);
+    await waitFor(() => expect(join).toHaveBeenCalled());
+    const co = createCallObject.mock.results[0].value;
+    unmount();
+    await act(async () => { joined(); });
+    await flush();
+    expect(co.leave).toHaveBeenCalled();
+    expect(co.destroy).toHaveBeenCalled();
+    expect(co.isDestroyed()).toBe(true);
   });
 });
 

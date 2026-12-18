@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { DB } from '../client';
 import { matches, matchPlayers, gameStates, type MatchSettings } from '../schema';
 
@@ -9,6 +9,10 @@ export interface CreateMatchInput {
   seats: number;
   joinCode: string;
   settings?: MatchSettings;
+  /** Video room to use; omit for the game's own (roomNameFor(id)). */
+  callRoom?: string | null;
+  /** Omit for a table being set up ('lobby'); a rematch is created already 'active'. */
+  status?: Match['status'];
 }
 
 export async function createMatch(db: DB, input: CreateMatchInput): Promise<Match> {
@@ -19,6 +23,8 @@ export async function createMatch(db: DB, input: CreateMatchInput): Promise<Matc
       seats: input.seats,
       joinCode: input.joinCode,
       settings: input.settings ?? {},
+      callRoom: input.callRoom ?? null,
+      ...(input.status ? { status: input.status } : {}),
     })
     .returning();
   return row;
@@ -90,4 +96,19 @@ export async function abandonMatch(db: DB, id: string): Promise<void> {
     .update(matches)
     .set({ status: 'abandoned', finishedAt: sql`now()` })
     .where(eq(matches.id, id));
+}
+
+/** The Play Again offer is still open: nobody has left and no rematch has been dealt. */
+const rematchOpen = (id: string) => and(eq(matches.id, id), isNull(matches.rematchId), isNull(matches.rematchClosedBy));
+
+/** Close the Play Again offer (someone left). False if it was already closed or dealt. */
+export async function closeRematch(db: DB, matchId: string, userId: string): Promise<boolean> {
+  const rows = await db.update(matches).set({ rematchClosedBy: userId }).where(rematchOpen(matchId)).returning();
+  return rows.length > 0;
+}
+
+/** Atomically link this game to the rematch dealt from it; false if one was already linked or the offer closed. */
+export async function claimRematch(db: DB, matchId: string, newId: string): Promise<boolean> {
+  const rows = await db.update(matches).set({ rematchId: newId }).where(rematchOpen(matchId)).returning();
+  return rows.length > 0;
 }

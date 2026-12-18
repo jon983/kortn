@@ -1,7 +1,6 @@
 'use client';
 import { Fragment } from 'react';
-import Link from 'next/link';
-import type { ClientView } from '../../server';
+import type { ClientView, RematchView } from '../../server';
 import { usePrint } from './usePrint';
 import { signTone } from '../signTone';
 
@@ -184,12 +183,39 @@ export function RebuyPrompt({ canRebuy = true, rebuysLeft = 2, onRebuy, onDeclin
   </Scrim>;
 }
 
-export function MatchSummary({ view }: { view: ClientView }) {
-  const back = <Link href="/" className="deli-pill deli-pill--green btn-lift mt-5 !text-[15px]">Back to the kitchen</Link>;
+/**
+ * Play again, under the results: the pill until you've said yes, then a wait; and each
+ * seat's name with ✓ (said yes) or … (not yet). Once someone has left, just who left.
+ */
+function PlayAgain({ view, rematch, onPlayAgain, className = '' }: {
+  view: ClientView; rematch: RematchView; onPlayAgain: () => void; className?: string;
+}) {
+  if (rematch.closedBy) {
+    return <p className={`mt-5 font-script text-[20px] ${className}`}>{`${rematch.closedBy} has left`}</p>;
+  }
+  return <div className={`mt-5 flex flex-col items-center gap-2 ${className}`}>
+    {rematch.votes[view.seat] ? (
+      <p className="font-script text-[18px]">Waiting for the others…</p>
+    ) : (
+      <button type="button" onClick={onPlayAgain} className="deli-pill deli-pill--red btn-lift !text-[15px]">Play again</button>
+    )}
+    <ul aria-label="Play again votes" className="flex flex-wrap justify-center gap-x-3 gap-y-0.5 font-cond text-[13px] font-extrabold uppercase tracking-[.06em]">
+      {view.seatNames.map((name, seat) => (
+        <li key={seat} className="[overflow-wrap:anywhere]">{`${name} ${rematch.votes[seat] ? '✓' : '…'}`}</li>
+      ))}
+    </ul>
+  </div>;
+}
+
+export function MatchSummary({ view, rematch, onPlayAgain, onLeave }: {
+  view: ClientView; rematch: RematchView; onPlayAgain: () => void; onLeave: () => void;
+}) {
+  const back = <button type="button" onClick={onLeave} className="deli-pill deli-pill--green btn-lift mt-5 !text-[15px]">Back to the kitchen</button>;
   if (view.matchAbandoned) {
     return <Scrim><div className={`${PANEL} settle`}>
       <h3 className="font-cond text-[26px] font-black uppercase leading-none tracking-[.04em]">Game ended</h3>
       <p className="mt-2 font-sans-deli text-[13px]">This game was ended early — no winner. Buy-ins are returned; bits won hand-by-hand stand.</p>
+      <PlayAgain view={view} rematch={rematch} onPlayAgain={onPlayAgain} />
       {back}
     </div></Scrim>;
   }
@@ -219,6 +245,7 @@ export function MatchSummary({ view }: { view: ClientView }) {
           </ul>
         )}
       </div>
+      <PlayAgain view={view} rematch={rematch} onPlayAgain={onPlayAgain} className="text-deli-cream" />
       {back}
     </div>
   </Scrim>;
